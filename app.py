@@ -79,8 +79,7 @@ JSTT_H_CACHE_FILE = os.path.join(DATA_DIR, 'JSTT_H_cache.json')
 FILES = {
     'JSTT_H': os.path.join(DATA_DIR, 'JSTT_H.csv'),
     'Strike_Selection': os.path.join(DATA_DIR, 'strike_selection.csv'),
-    'Prev_Bhavcopy': os.path.join(DATA_DIR, 'prev_bhavcopy.csv'),
-    'Lot_Size': os.path.join(DATA_DIR, 'lot_size.csv')
+    'Prev_Bhavcopy': os.path.join(DATA_DIR, 'prev_bhavcopy.csv')
 }
 
 def get_base64_image(image_path):
@@ -384,6 +383,51 @@ def login_definedge_step2(api_token, api_secret, otp_token, manual_otp):
 
 # Constant for NSE JSON
 NSE_JSON_PATH = 'NSE.json'
+NSE_JSON_URL = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz"
+
+def download_nse_json():
+    """Download and extract the latest NSE.json from Upstox and record today's IST date."""
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
+    }
+    response = requests.get(NSE_JSON_URL, headers=headers, stream=True, timeout=30)
+    if response.status_code != 200:
+        return False, f"Failed to download NSE.json (Status: {response.status_code})"
+
+    with gzip.GzipFile(fileobj=io.BytesIO(response.content)) as gz:
+        data = json.load(gz)
+    with open(NSE_JSON_PATH, 'w') as f:
+        json.dump(data, f)
+    save_meta('NSE_JSON', get_ist_now().strftime('%Y-%m-%d'))
+    st.cache_data.clear()
+    return True, "Successfully updated NSE.json!"
+
+def ensure_fresh_nse_json():
+    """Auto-download NSE.json once per IST day when missing or outdated."""
+    today_str = get_ist_now().strftime('%Y-%m-%d')
+    meta = load_meta()
+    if os.path.exists(NSE_JSON_PATH) and (
+        meta.get('NSE_JSON') == today_str
+        or st.session_state.get('nse_json_checked_date') == today_str
+    ):
+        return
+
+    try:
+        with st.spinner("Updating NSE.json from Upstox..."):
+            ok, msg = download_nse_json()
+        if ok:
+            st.session_state['nse_json_checked_date'] = today_str
+        elif os.path.exists(NSE_JSON_PATH):
+            st.session_state['nse_json_checked_date'] = today_str
+            st.warning(f"{msg}. Using existing NSE.json.")
+        else:
+            st.error(msg)
+    except Exception as e:
+        if os.path.exists(NSE_JSON_PATH):
+            st.session_state['nse_json_checked_date'] = today_str
+            st.warning(f"Error auto-updating NSE.json ({e}). Using existing NSE.json.")
+        else:
+            st.error(f"Error downloading NSE.json: {e}")
 
 @st.cache_data
 def load_nse_json():
@@ -502,11 +546,15 @@ def process_bhavcopy(bhav_file, df_json, target_expiry_index=0, strike_bhav_file
         if result.empty and not atm_rows.empty:
             st.error("Data mismatch: Found options in Bhavcopy but couldn't find them in NSE.json. Please update NSE.json via the sidebar.")
 
-        final_df = result[[
+        final_cols = [
             'TckrSymb', 'XpryDt', 'StrkPric', 'OptnTp', 
             'FuturePrice', 'ClsPric', 'instrument_key',
             'HghPric', 'LwPric', 'LastPric'
-        ]].copy()
+        ]
+        if 'lot_size' in result.columns:
+            final_cols.append('lot_size')
+
+        final_df = result[final_cols].copy()
 
         final_df = final_df.rename(columns={
             'TckrSymb': 'Symbol',
@@ -515,8 +563,13 @@ def process_bhavcopy(bhav_file, df_json, target_expiry_index=0, strike_bhav_file
             'OptnTp': 'OptionType',
             'HghPric': 'HighPrice',
             'LwPric': 'LowPrice',
-            'LastPric': 'LastPrice'
+            'LastPric': 'LastPrice',
+            'lot_size': 'Lot Size'
         })
+        if 'Lot Size' not in final_df.columns:
+            final_df['Lot Size'] = 0
+        else:
+            final_df['Lot Size'] = pd.to_numeric(final_df['Lot Size'], errors='coerce').fillna(0).astype(int)
 
         # --- Merge Previous Day Bhavcopy for %P ---
         if prev_bhav_file and os.path.exists(prev_bhav_file):
@@ -688,27 +741,11 @@ def display_option_chain(df, access_token, api_provider="Upstox", client_id=""):
 
     df['ltp'] = df.apply(clean_ltp, axis=1)
 
-    # --- Load and Map Lot Size ---
-    def get_lot_sizes():
-        lot_file = FILES.get('Lot_Size')
-        if lot_file and os.path.exists(lot_file):
-            try:
-                ldf = pd.read_csv(lot_file)
-                ldf.columns = ldf.columns.str.strip().str.upper()
-                sym_col = next((c for c in ldf.columns if c in ['SYMBOL', 'UNDERLYING', 'TCKRSYMB']), None)
-                lot_col = next((c for c in ldf.columns if 'LOT' in c or 'SIZE' in c), None)
-                if sym_col and lot_col:
-                    month_col = next((c for c in ldf.columns if 'MONTH' in c or 'EXPIRY' in c), None)
-                    if month_col:
-                        ldf = ldf.sort_values(month_col)
-                    ldf = ldf.drop_duplicates(subset=[sym_col], keep='first')
-                    return dict(zip(ldf[sym_col], ldf[lot_col]))
-            except Exception:
-                pass
-        return {}
-
-    lot_size_map = get_lot_sizes()
-    df['Lot Size'] = df['Symbol'].map(lot_size_map).fillna(0).astype(int)
+    # Ensure Lot Size from NSE_FO is numeric int
+    if 'Lot Size' not in df.columns:
+        df['Lot Size'] = 0
+    else:
+        df['Lot Size'] = pd.to_numeric(df['Lot Size'], errors='coerce').fillna(0).astype(int)
 
     # Trigger logic
     if 'HighPrice' in df.columns and (df['HighPrice'] > 0).any():
@@ -1083,7 +1120,16 @@ def display_option_chain(df, access_token, api_provider="Upstox", client_id=""):
         )
 
 # Secret Handling (Client View Mode vs Sidebar Admin Mode)
-is_client_view = "UPSTOX_ACCESS_TOKEN" in st.secrets or ("DEFINEDGE_API_TOKEN" in st.secrets and "DEFINEDGE_API_SECRET" in st.secrets)
+def has_secret(key):
+    """Return True if key exists in st.secrets without failing when no secrets.toml exists."""
+    try:
+        return key in st.secrets
+    except st.errors.StreamlitSecretNotFoundError:
+        return False
+
+is_client_view = has_secret("UPSTOX_ACCESS_TOKEN") or (
+    has_secret("DEFINEDGE_API_TOKEN") and has_secret("DEFINEDGE_API_SECRET")
+)
 
 if is_client_view:
     if "DEFINEDGE_API_TOKEN" in st.secrets:
@@ -1246,23 +1292,19 @@ else:
         if st.button("🔄 Download Latest"):
             try:
                 with st.spinner("Downloading latest NSE.json from Upstox..."):
-                    url = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz"
-                    headers = {
-                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
-                    }
-                    response = requests.get(url, headers=headers, stream=True)
-                    if response.status_code == 200:
-                        with gzip.GzipFile(fileobj=io.BytesIO(response.content)) as gz:
-                            data = json.load(gz)
-                        with open(NSE_JSON_PATH, 'w') as f:
-                            json.dump(data, f)
-                        st.success("Successfully updated NSE.json!")
-                        st.cache_data.clear()
-                        st.rerun()
-                    else:
-                        st.error(f"Failed to download NSE.json (Status: {response.status_code})")
+                    ok, msg = download_nse_json()
+                if ok:
+                    st.session_state['nse_json_checked_date'] = get_ist_now().strftime('%Y-%m-%d')
+                    st.success(msg)
+                    st.rerun()
+                else:
+                    st.error(msg)
             except Exception as e:
                 st.error(f"Error updating NSE.json: {e}")
+
+        meta = load_meta()
+        if 'NSE_JSON' in meta and os.path.exists(NSE_JSON_PATH):
+            st.caption(f"📅 Data Date: {meta['NSE_JSON']}")
 
         # Strike Selection Uploader
         st.subheader("1. Strike Selection (ATM)")
@@ -1313,29 +1355,13 @@ else:
 
         if 'JSTT_H' in meta and os.path.exists(FILES['JSTT_H']):
             st.caption(f"📅 Data Date: {meta['JSTT_H']}")
-            
-        # Lot Size Uploader
-        st.subheader("4. Lot Size File")
-        uploaded_lot = st.file_uploader("Upload Dhan Lot Size File (CSV)", type=['csv'], key='lot_size_upload')
-        if uploaded_lot is not None:
-            try:
-                csv_bytes = uploaded_lot.read()
-                if csv_bytes:
-                    with open(FILES['Lot_Size'], 'wb') as f:
-                        f.write(csv_bytes)
-                    save_meta('Lot_Size', getattr(uploaded_lot, 'name', 'lot_size.csv'))
-                    st.success(f"Lot Size file updated from {getattr(uploaded_lot, 'name', 'lot_size.csv')}!")
-            except Exception as e:
-                st.error(f"Error reading Lot Size file: {e}")
-
-        if 'Lot_Size' in meta and os.path.exists(FILES['Lot_Size']):
-            st.caption(f"📅 Data File: {meta['Lot_Size']}")
 
         st.markdown("---")
         st.header("Auto Refresh")
         auto_refresh = st.checkbox("Enable Auto-Refresh", value=True)
         refresh_interval = st.slider("Refresh Interval (seconds)", min_value=5, max_value=60, value=30)
 
+ensure_fresh_nse_json()
 nse_json_df = load_nse_json()
 
 if not nse_json_df.empty:
