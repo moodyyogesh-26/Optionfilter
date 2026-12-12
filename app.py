@@ -9,9 +9,11 @@ import shutil
 import json
 import re
 from datetime import datetime, timedelta, timezone
+from requests.adapters import HTTPAdapter
 import concurrent.futures
 import zipfile
 import io
+import hashlib
 
 # IST Offset
 IST_OFFSET = timedelta(hours=5, minutes=30)
@@ -332,16 +334,20 @@ def save_api_creds(data_dict):
 # --- CORRECTED DEFINEDGE LOGIN: STEP 1 (Request OTP) ---
 def login_definedge_step1(api_token, api_secret):
     try:
+        api_token = str(api_token).strip()
+        api_secret = str(api_secret).strip()
         step1_url = f"https://signin.definedgesecurities.com/auth/realms/debroking/dsbpkc/login/{api_token}"
         headers1 = {"api_secret": api_secret}
         
         res1 = requests.get(step1_url, headers=headers1, timeout=10)
         if res1.status_code != 200:
-            return None, f"Definedge Login Step 1 Failed: {res1.text}"
+            return None, f"Definedge Login Step 1 Failed ({res1.status_code}): {res1.text}"
             
         data1 = res1.json()
+        if data1.get("status") == "ERROR":
+            return None, f"Definedge Login Step 1 Error: {data1.get('message', res1.text)}"
+
         otp_token = data1.get("otp_token")
-        
         if otp_token:
             return otp_token, "OTP Sent Successfully."
         else:
@@ -352,30 +358,35 @@ def login_definedge_step1(api_token, api_secret):
 # --- CORRECTED DEFINEDGE LOGIN: STEP 2 (Verify OTP) ---
 def login_definedge_step2(api_token, api_secret, otp_token, manual_otp):
     try:
+        api_secret = str(api_secret).strip()
+        otp_token = str(otp_token).strip()
+        otp = str(manual_otp).strip()
         step2_url = "https://signin.definedgesecurities.com/auth/realms/debroking/dsbpkc/token"
-        
+
+        ac = hashlib.sha256(f"{otp_token}{otp}{api_secret}".encode("utf-8")).hexdigest()
         payload2 = {
-            "client_id": "TRTP",
-            "grant_type": "password",
-            "client_secret": api_secret,
             "otp_token": otp_token,
-            "otp": str(manual_otp).strip()
+            "otp": otp,
+            "ac": ac,
         }
-        
-        headers2 = {
-            "Content-Type": "application/x-www-form-urlencoded"
-        }
-        
-        res2 = requests.post(step2_url, data=payload2, headers=headers2, timeout=10)
-            
+
+        res2 = requests.post(step2_url, json=payload2, timeout=10)
         if res2.status_code != 200:
-            return None, f"Definedge Login Step 2 Failed: {res2.text}"
+            return None, f"Definedge Login Step 2 Failed ({res2.status_code}): {res2.text}"
             
         data2 = res2.json()
+        if data2.get("status") == "ERROR":
+            return None, f"Definedge Login Step 2 Error: {data2.get('message', res2.text)}"
+
         api_session_key = data2.get("api_session_key")
-        
         if api_session_key:
-            return api_session_key, "Success"
+            session_data = {
+                "api_session_key": api_session_key,
+                "uid": data2.get("uid", ""),
+                "actid": data2.get("actid", ""),
+                "susertoken": data2.get("susertoken", ""),
+            }
+            return session_data, "Success"
         else:
             return None, f"Login successful but no api_session_key found. Response: {res2.text}"
     except Exception as e:
@@ -627,7 +638,89 @@ def process_bhavcopy(bhav_file, df_json, target_expiry_index=0, strike_bhav_file
         st.error(f"Error processing Bhavcopy: {e}")
         return pd.DataFrame(), None, []
 
-def fetch_ltp(instrument_keys, access_token, provider="Upstox", client_id=""):
+def fetch_ltp_definedge_ws(instrument_keys, ws_creds):
+    """Fetch initial LTP snapshot for Definedge instruments in one WebSocket session."""
+    if not ws_creds:
+        return {}, set()
+    uid = str(ws_creds.get("uid", "")).strip()
+    actid = str(ws_creds.get("actid", "")).strip()
+    susertoken = str(ws_creds.get("susertoken", "")).strip()
+    if not (uid and actid and susertoken):
+        return {}, set()
+
+    try:
+        from websockets.sync.client import connect as ws_connect
+    except ImportError:
+        return {}, set()
+
+    ws_to_orig = {}
+    for k in instrument_keys:
+        if "|" in k:
+            exch_str, token_str = k.split("|", 1)
+            exch = "NFO" if exch_str == "NSE_FO" else "NSE"
+        else:
+            exch = "NSE"
+            token_str = k
+        ws_to_orig[f"{exch}|{token_str}"] = k
+
+    results = {}
+    acked = set()
+    ws_url = "wss://trade.definedgesecurities.com/NorenWSTRTP/"
+
+    try:
+        with ws_connect(ws_url, open_timeout=5, close_timeout=2) as ws:
+            ws.send(json.dumps({
+                "t": "c",
+                "uid": uid,
+                "actid": actid,
+                "source": "TRTP",
+                "susertoken": susertoken,
+            }))
+
+            ck_raw = ws.recv(timeout=5)
+            ck_msg = json.loads(ck_raw)
+            if ck_msg.get("t") != "ck" or ck_msg.get("s") != "OK":
+                return {}, set()
+
+            ws_keys = list(ws_to_orig.keys())
+            chunk_size = 100
+            for i in range(0, len(ws_keys), chunk_size):
+                chunk = ws_keys[i:i + chunk_size]
+                ws.send(json.dumps({"t": "t", "k": "#".join(chunk)}))
+
+            deadline = time.monotonic() + 5.0
+            while len(acked) < len(ws_to_orig) and time.monotonic() < deadline:
+                remaining_time = max(0.05, min(0.5, deadline - time.monotonic()))
+                try:
+                    raw_msg = ws.recv(timeout=remaining_time)
+                except TimeoutError:
+                    if acked:
+                        break
+                    continue
+
+                msg = json.loads(raw_msg)
+                if msg.get("t") in ("tk", "tf"):
+                    exch = msg.get("e", "")
+                    tk = str(msg.get("tk", ""))
+                    orig_key = ws_to_orig.get(f"{exch}|{tk}")
+                    if orig_key:
+                        acked.add(orig_key)
+                        for price_field in ("lp", "ltp"):
+                            raw_price = msg.get(price_field)
+                            if raw_price is not None:
+                                try:
+                                    price = float(raw_price)
+                                    if price > 0:
+                                        results[orig_key] = price
+                                    break
+                                except (TypeError, ValueError):
+                                    pass
+    except Exception:
+        pass
+
+    return results, acked
+
+def fetch_ltp(instrument_keys, access_token, provider="Upstox", client_id="", ws_creds=None):
     if not access_token or not instrument_keys:
         return {}
     
@@ -662,54 +755,63 @@ def fetch_ltp(instrument_keys, access_token, provider="Upstox", client_id=""):
                 pass
                 
     elif provider == "Definedge":
-        url_base = "https://integrate.definedgesecurities.com/dart/v1/quotes"
-        headers = {
-            'Authorization': access_token,
-            'Content-Type': 'application/json'
-        }
-        
-        def fetch_single(k):
-            try:
-                if '|' in k:
-                    exch_str, token_str = k.split('|')
-                    exch = 'NFO' if exch_str == 'NSE_FO' else 'NSE'
-                else:
-                    exch = 'NSE'
-                    token_str = k
-                    
-                url = f"{url_base}/{exch}/{token_str}"
-                res = requests.get(url, headers=headers, timeout=5)
-                if res.status_code == 200:
-                    data = res.json()
-                    
-                    def find_price(obj):
-                        if isinstance(obj, dict):
-                            for k_obj, v_obj in obj.items():
-                                if str(k_obj).lower() in ['ltp', 'last_price', 'lastprice', 'lasttradedprice']:
-                                    try: return float(v_obj)
-                                    except: pass
-                            for v_obj in obj.values():
-                                p = find_price(v_obj)
-                                if p: return p
-                        return None
-                    
-                    price = find_price(data)
-                    if price:
-                        return k, price
-            except Exception:
-                pass
-            return k, 0.0
+        results, acked = fetch_ltp_definedge_ws(instrument_keys, ws_creds)
+        remaining_keys = [k for k in instrument_keys if k not in acked]
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
-            futures_res = [executor.submit(fetch_single, key) for key in instrument_keys]
-            for f in concurrent.futures.as_completed(futures_res):
-                k, price = f.result()
-                if price > 0:
-                    results[k] = price
+        if remaining_keys:
+            url_base = "https://integrate.definedgesecurities.com/dart/v1/quotes"
+            session = requests.Session()
+            adapter = HTTPAdapter(pool_connections=25, pool_maxsize=25)
+            session.mount("https://", adapter)
+            session.headers.update({
+                'Authorization': access_token,
+                'Content-Type': 'application/json'
+            })
+
+            def fetch_single(k):
+                try:
+                    if '|' in k:
+                        exch_str, token_str = k.split('|')
+                        exch = 'NFO' if exch_str == 'NSE_FO' else 'NSE'
+                    else:
+                        exch = 'NSE'
+                        token_str = k
+
+                    url = f"{url_base}/{exch}/{token_str}"
+                    res = session.get(url, timeout=5)
+                    if res.status_code == 200:
+                        data = res.json()
+                        if isinstance(data, dict) and data.get('status') == 'ERROR':
+                            return k, 0.0
+
+                        def find_price(obj):
+                            if isinstance(obj, dict):
+                                for k_obj, v_obj in obj.items():
+                                    if str(k_obj).lower() in ['ltp', 'lp', 'last_price', 'lastprice', 'lasttradedprice']:
+                                        try: return float(v_obj)
+                                        except: pass
+                                for v_obj in obj.values():
+                                    p = find_price(v_obj)
+                                    if p: return p
+                            return None
+
+                        price = find_price(data)
+                        if price:
+                            return k, price
+                except Exception:
+                    pass
+                return k, 0.0
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=25) as executor:
+                futures_res = [executor.submit(fetch_single, key) for key in remaining_keys]
+                for f in concurrent.futures.as_completed(futures_res):
+                    k, price = f.result()
+                    if price > 0:
+                        results[k] = price
 
     return results
 
-def display_option_chain(df, access_token, api_provider="Upstox", client_id=""):
+def display_option_chain(df, access_token, api_provider="Upstox", client_id="", ws_creds=None):
     st.caption(f"Last Updated: {get_ist_now().strftime('%H:%M:%S')} IST")
     if df.empty:
         st.info("No data to display. Please upload JSTT Bhavcopy files in the sidebar.")
@@ -717,7 +819,7 @@ def display_option_chain(df, access_token, api_provider="Upstox", client_id=""):
 
     if access_token:
         all_keys = df['instrument_key'].dropna().unique().tolist()
-        fetched_data = fetch_ltp(all_keys, access_token, provider=api_provider, client_id=client_id)
+        fetched_data = fetch_ltp(all_keys, access_token, provider=api_provider, client_id=client_id, ws_creds=ws_creds)
         if fetched_data:
             save_ltp_cache(fetched_data)
             ltp_cache = fetched_data
@@ -1132,12 +1234,13 @@ is_client_view = has_secret("UPSTOX_ACCESS_TOKEN") or (
 )
 
 if is_client_view:
-    if "DEFINEDGE_API_TOKEN" in st.secrets:
+    if has_secret("DEFINEDGE_API_TOKEN") and has_secret("DEFINEDGE_API_SECRET"):
         api_provider = "Definedge"
-        api_token = st.secrets["DEFINEDGE_API_TOKEN"]
-        api_secret = st.secrets["DEFINEDGE_API_SECRET"]
+        api_token = str(st.secrets["DEFINEDGE_API_TOKEN"]).strip()
+        api_secret = str(st.secrets["DEFINEDGE_API_SECRET"]).strip()
         
         access_token = st.session_state.get('definedge_session_key', "")
+        ws_creds = st.session_state.get('definedge_ws_creds', {})
         client_id = ""
         
         st.markdown("""
@@ -1168,9 +1271,10 @@ if is_client_view:
                 col1, col2 = st.columns([1, 4])
                 if col1.button("Verify & Login"):
                     with st.spinner("Logging in..."):
-                        session_key, msg = login_definedge_step2(api_token, api_secret, st.session_state['definedge_otp_token'], manual_otp)
-                        if session_key:
-                            st.session_state['definedge_session_key'] = session_key
+                        session_data, msg = login_definedge_step2(api_token, api_secret, st.session_state['definedge_otp_token'], manual_otp)
+                        if session_data:
+                            st.session_state['definedge_session_key'] = session_data["api_session_key"]
+                            st.session_state['definedge_ws_creds'] = session_data
                             st.success("Success! Loading Dashboard...")
                             time.sleep(1)
                             st.rerun()
@@ -1184,6 +1288,7 @@ if is_client_view:
     else:
         api_provider = "Upstox"
         access_token = st.secrets.get("UPSTOX_ACCESS_TOKEN", "")
+        ws_creds = {}
         client_id = ""
         
         st.markdown("""
@@ -1210,6 +1315,7 @@ else:
         if api_provider == "Upstox":
             saved_token = creds.get('upstox_token', '')
             access_token = st.text_input("Upstox Access Token", value=saved_token, type="password")
+            ws_creds = {}
             client_id = ""
             if access_token != saved_token:
                 creds['upstox_token'] = access_token
@@ -1218,20 +1324,28 @@ else:
             saved_definedge_token = creds.get('definedge_token', '')
             saved_definedge_secret = creds.get('definedge_secret', '')
             
-            api_token = st.text_input("Definedge API Token", value=saved_definedge_token, type="password")
-            api_secret = st.text_input("Definedge API Secret", value=saved_definedge_secret, type="password")
+            api_token = st.text_input("Definedge API Token", value=saved_definedge_token, type="password").strip()
+            api_secret = st.text_input("Definedge API Secret", value=saved_definedge_secret, type="password").strip()
             
             # If the base credentials change, completely log the user out
             if api_token != saved_definedge_token or api_secret != saved_definedge_secret:
                 creds['definedge_token'] = api_token
                 creds['definedge_secret'] = api_secret
                 creds['definedge_session_key'] = ''
+                creds['definedge_uid'] = ''
+                creds['definedge_actid'] = ''
+                creds['definedge_susertoken'] = ''
                 save_api_creds(creds)
                 if 'definedge_otp_token' in st.session_state:
                     del st.session_state['definedge_otp_token']
             
             client_id = ""
             access_token = creds.get('definedge_session_key', '')
+            ws_creds = {
+                'uid': creds.get('definedge_uid', ''),
+                'actid': creds.get('definedge_actid', ''),
+                'susertoken': creds.get('definedge_susertoken', ''),
+            }
             
             if api_token and api_secret and not access_token:
                 st.markdown("---")
@@ -1256,11 +1370,15 @@ else:
                     col1, col2 = st.columns(2)
                     if col1.button("Verify OTP"):
                         with st.spinner("Logging in..."):
-                            session_key, msg = login_definedge_step2(api_token, api_secret, st.session_state['definedge_otp_token'], manual_otp)
-                            if session_key:
-                                creds['definedge_session_key'] = session_key
+                            session_data, msg = login_definedge_step2(api_token, api_secret, st.session_state['definedge_otp_token'], manual_otp)
+                            if session_data:
+                                creds['definedge_session_key'] = session_data["api_session_key"]
+                                creds['definedge_uid'] = session_data.get("uid", "")
+                                creds['definedge_actid'] = session_data.get("actid", "")
+                                creds['definedge_susertoken'] = session_data.get("susertoken", "")
                                 save_api_creds(creds)
-                                access_token = session_key
+                                access_token = session_data["api_session_key"]
+                                ws_creds = session_data
                                 del st.session_state['definedge_otp_token']
                                 st.success("Logged In!")
                                 time.sleep(1)
@@ -1273,8 +1391,13 @@ else:
                         
             elif access_token:
                 st.success("Connected to Definedge ✅")
+                if not ws_creds.get('susertoken'):
+                    st.caption("ℹ️ Re-login once (Logout → Send OTP) to enable fast WebSocket LTP.")
                 if st.button("Logout of Definedge", use_container_width=True):
                     creds['definedge_session_key'] = ''
+                    creds['definedge_uid'] = ''
+                    creds['definedge_actid'] = ''
+                    creds['definedge_susertoken'] = ''
                     save_api_creds(creds)
                     st.rerun()
                 
@@ -1388,7 +1511,10 @@ if not nse_json_df.empty:
             # Render Header only if authenticated OR Upstox
             if api_provider == "Upstox" or access_token:
                 render_header(target_exp)
-                display_option_chain(df_wh, access_token, api_provider=api_provider, client_id=client_id)
+                display_option_chain(df_wh, access_token, api_provider=api_provider, client_id=client_id, ws_creds=ws_creds)
+            else:
+                render_header(target_exp)
+                st.info("🔐 Please enter your Definedge API Token & Secret and complete OTP login in the sidebar.")
         show_JSTT_H()
     else:
         # Avoid rendering header twice if blocked by auth
