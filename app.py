@@ -29,43 +29,381 @@ st.set_page_config(
     layout="wide"
 )
 
-# Custom CSS
-st.markdown("""
+# Theme System (Adapts automatically to Streamlit's built-in Light / Dark theme)
+THEMES = {
+    "light": {
+        "sidebar_bg": "#f0f2f6",
+        "surface": "#ffffff",
+        "surface_alt": "#f1f5f9",
+        "border": "#e2e8f0",
+        "text": "#0f172a",
+        "muted": "#64748b",
+        "cell_text": "#0f172a",
+        "filtered_bg": "#e2e8f0",
+        "filtered_text": "#0f172a",
+        "topbar_grad": "linear-gradient(135deg, #ffffff 0%, #f1f5f9 100%)",
+        "pill_bg": "#ffffff",
+        "pill_text": "#334155",
+        "live_bg": "#ecfdf5",
+        "live_border": "#a7f3d0",
+        "live_text": "#065f46",
+        "cached_bg": "#fffbeb",
+        "cached_border": "#fde68a",
+        "cached_text": "#92400e",
+        "exp_bg": "#eff6ff",
+        "exp_border": "#bfdbfe",
+        "exp_text": "#1e40af",
+        "dte_bg": "#dbeafe",
+        "dte_text": "#1d4ed8",
+        "ce_bg": "#ecfdf5",
+        "ce_border": "#a7f3d0",
+        "ce_text": "#047857",
+        "pe_bg": "#fef2f2",
+        "pe_border": "#fecaca",
+        "pe_text": "#b91c1c",
+        "kpi_green": "#059669",
+        "kpi_blue": "#0284c7",
+    },
+    "dark": {
+        "sidebar_bg": "#262730",
+        "surface": "#111827",
+        "surface_alt": "#1e293b",
+        "border": "#1f2937",
+        "text": "#f1f5f9",
+        "muted": "#94a3b8",
+        "cell_text": "#f1f5f9",
+        "filtered_bg": "#334155",
+        "filtered_text": "#f8fafc",
+        "topbar_grad": "linear-gradient(135deg, #111827 0%, #0f172a 100%)",
+        "pill_bg": "#1e293b",
+        "pill_text": "#e2e8f0",
+        "live_bg": "#064e3b",
+        "live_border": "#065f46",
+        "live_text": "#6ee7b7",
+        "cached_bg": "#451a03",
+        "cached_border": "#92400e",
+        "cached_text": "#fcd34d",
+        "exp_bg": "#172554",
+        "exp_border": "#1e40af",
+        "exp_text": "#93c5fd",
+        "dte_bg": "#1e3a8a",
+        "dte_text": "#bfdbfe",
+        "ce_bg": "#064e3b",
+        "ce_border": "#065f46",
+        "ce_text": "#6ee7b7",
+        "pe_bg": "#7f1d1d",
+        "pe_border": "#991b1b",
+        "pe_text": "#fca5a5",
+        "kpi_green": "#34d399",
+        "kpi_blue": "#38bdf8",
+    },
+}
+
+def get_active_theme_mode():
+    """Read Streamlit's active Light/Dark theme from st.context.theme."""
+    try:
+        st_theme = getattr(getattr(st.context, "theme", None), "type", None)
+    except Exception:
+        st_theme = None
+    return st_theme if st_theme in ("light", "dark") else "light"
+
+def inject_theme_css(theme_mode):
+    """Style custom header, KPI, and badge components to match Streamlit's active theme."""
+    t = THEMES.get(theme_mode, THEMES["light"])
+    st.markdown(f"""
 <style>
-    hr {
-        margin-top: 0.5em !important; 
-        margin-bottom: 0.5em !important;
-    }
-    .block-container {
-        padding-top: 3.0rem !important;
-        padding-bottom: 0.75rem !important;
-    }
-    header[data-testid="stHeader"] {
-        background-color: transparent !important;
-        z-index: 99 !important;
-    }
-    .reportview-container { background: #f0f2f6 }
-    .stTable { font-size: 14px; }
-    div[data-testid="stMetricValue"] { font-size: 1.5rem; }
-    h1 { color: #1e3a8a; }
-    h2 { color: #1e40af; }
-    h3 { color: #1d4ed8; }
-    
-    /* Prevent graying out during refresh */
-    .stApp {
-        transition: none !important;
-    }
-    [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
+    hr {{
+        margin-top: 0.45em !important;
+        margin-bottom: 0.45em !important;
+    }}
+    .stApp, [data-testid="stAppViewContainer"], header[data-testid="stHeader"] {{
         opacity: 1 !important;
         transition: none !important;
-    }
-    
-    /* Force Dataframe Font Weight */
-    div[data-testid="stDataFrame"] {
+    }}
+    .block-container {{
+        padding-top: 2.2rem !important;
+        padding-bottom: 1.0rem !important;
+        max-width: 100% !important;
+    }}
+    header[data-testid="stHeader"] {{
+        background-color: transparent !important;
+        z-index: 99 !important;
+    }}
+    h3 {{ font-size: 1.02rem !important; }}
+    div[data-testid="stButton"] > button {{
+        border-radius: 8px !important;
         font-weight: 600 !important;
-    }
+    }}
+    div[data-testid="stDataFrame"] {{
+        font-weight: 600 !important;
+        border-radius: 10px;
+    }}
+
+    /* Docked Right Filter Sidebar (Mirrors Streamlit's left sidebar) */
+    .st-key-right_filter_sidebar {{
+        position: fixed !important;
+        top: 0 !important;
+        right: 0 !important;
+        width: 310px !important;
+        height: 100vh !important;
+        overflow-y: auto !important;
+        z-index: 998 !important;
+        background-color: {t['sidebar_bg']} !important;
+        border-left: 1px solid {t['border']} !important;
+        padding: 3.4rem 1rem 1.5rem 1rem !important;
+        box-shadow: -4px 0 18px rgba(15, 23, 42, 0.08) !important;
+        transition: transform 0.2s ease, opacity 0.2s ease !important;
+    }}
+    body:has(#of-filter-toggle-cb:checked) .st-key-right_filter_sidebar {{
+        transform: translateX(100%) !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+    }}
+    @media (min-width: 992px) {{
+        body:not(:has(#of-filter-toggle-cb:checked)):has(.st-key-right_filter_sidebar) .block-container {{
+            padding-right: 330px !important;
+        }}
+        body:has(#of-filter-toggle-cb:checked):has(.st-key-right_filter_sidebar) .block-container {{
+            padding-right: 3.5rem !important;
+        }}
+    }}
+    .of-sidebar-arrow-btn {{
+        background: transparent;
+        border: none;
+        border-radius: 0.5rem;
+        padding: 0.25rem;
+        width: 2.25rem;
+        height: 2.25rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: {t['muted']};
+        cursor: pointer;
+        transition: background-color 0.15s ease, color 0.15s ease;
+    }}
+    .of-sidebar-arrow-btn:hover {{
+        background: rgba(151, 166, 195, 0.18);
+        color: {t['text']};
+    }}
+    .of-material-icon {{
+        font-family: "Material Symbols Rounded";
+        font-weight: 400;
+        font-style: normal;
+        font-size: 1.5rem;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        user-select: none;
+        -webkit-font-smoothing: antialiased;
+    }}
+    .of-filter-expand-btn {{
+        position: fixed !important;
+        top: 3.35rem !important;
+        right: 0.75rem !important;
+        z-index: 998 !important;
+    }}
+    body:not(:has(#of-filter-toggle-cb:checked)) .of-filter-expand-btn {{
+        display: none !important;
+    }}
+    body:has(#of-filter-toggle-cb:checked) .of-filter-expand-btn {{
+        display: inline-flex !important;
+    }}
+
+    /* Top Header Card */
+    .of-topbar {{
+        background: {t['topbar_grad']};
+        border: 1px solid {t['border']};
+        border-radius: 14px;
+        padding: 13px 18px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+        margin-bottom: 0.75rem;
+    }}
+    .of-brand {{
+        display: flex;
+        align-items: center;
+        gap: 14px;
+    }}
+    .of-title {{
+        margin: 0;
+        color: {t['text']};
+        font-size: 1.5rem;
+        font-weight: 700;
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+    }}
+    .of-subtitle {{
+        color: {t['muted']};
+        font-size: 0.8rem;
+        font-weight: 500;
+        margin-top: 2px;
+    }}
+    .of-badges {{
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-left: auto;
+    }}
+    .of-pill {{
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-size: 0.81rem;
+        font-weight: 600;
+        border: 1px solid {t['border']};
+        background: {t['pill_bg']};
+        color: {t['pill_text']};
+        white-space: nowrap;
+    }}
+    .of-pill-live {{
+        background: {t['live_bg']};
+        border-color: {t['live_border']};
+        color: {t['live_text']};
+    }}
+    .of-pill-cached {{
+        background: {t['cached_bg']};
+        border-color: {t['cached_border']};
+        color: {t['cached_text']};
+    }}
+    .of-pill-expiry {{
+        background: {t['exp_bg']};
+        border-color: {t['exp_border']};
+        color: {t['exp_text']};
+    }}
+    .of-dte-chip {{
+        background: {t['dte_bg']};
+        color: {t['dte_text']};
+        padding: 1px 7px;
+        border-radius: 999px;
+        font-size: 0.75rem;
+        font-weight: 700;
+    }}
+    .of-dot {{
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        display: inline-block;
+    }}
+    .of-dot-live {{
+        background: #10b981;
+        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+        animation: ofPulse 2s infinite;
+    }}
+    .of-dot-cached {{
+        background: #f59e0b;
+    }}
+    @keyframes ofPulse {{
+        0% {{ box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }}
+        70% {{ box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }}
+        100% {{ box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }}
+    }}
+
+    /* Active filter summary chips */
+    .of-active-bar {{
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        min-height: 36px;
+    }}
+    .of-chip {{
+        display: inline-flex;
+        align-items: center;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 0.76rem;
+        font-weight: 600;
+        background: {t['surface_alt']};
+        border: 1px solid {t['border']};
+        color: {t['pill_text']};
+    }}
+
+    /* KPI Summary Strip */
+    .of-kpi-grid {{
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+        gap: 10px;
+        margin: 0.35rem 0 0.8rem 0;
+    }}
+    .of-kpi-card {{
+        background: {t['surface']};
+        border: 1px solid {t['border']};
+        border-radius: 10px;
+        padding: 10px 14px;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+    }}
+    .of-kpi-label {{
+        font-size: 0.71rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: {t['muted']};
+        margin-bottom: 3px;
+    }}
+    .of-kpi-value {{
+        font-size: 1.24rem;
+        font-weight: 700;
+        color: {t['text']};
+        line-height: 1.25;
+    }}
+    .of-kpi-sub {{
+        font-size: 0.75rem;
+        color: {t['muted']};
+        margin-top: 2px;
+        font-weight: 500;
+    }}
+
+    /* Side Header Badges */
+    .of-side-header {{
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 12px;
+        border-radius: 10px;
+        margin-bottom: 8px;
+        border: 1px solid {t['border']};
+        background: {t['surface']};
+    }}
+    .of-side-title {{
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 700;
+        font-size: 1.0rem;
+        color: {t['text']};
+    }}
+    .of-count-ce {{
+        background: {t['ce_bg']};
+        color: {t['ce_text']};
+        border: 1px solid {t['ce_border']};
+        padding: 2px 10px;
+        border-radius: 999px;
+        font-size: 0.79rem;
+        font-weight: 700;
+    }}
+    .of-count-pe {{
+        background: {t['pe_bg']};
+        color: {t['pe_text']};
+        border: 1px solid {t['pe_border']};
+        padding: 2px 10px;
+        border-radius: 999px;
+        font-size: 0.79rem;
+        font-weight: 700;
+    }}
 </style>
 """, unsafe_allow_html=True)
+
+THEME_MODE = get_active_theme_mode()
+THEME = THEMES[THEME_MODE]
+inject_theme_css(THEME_MODE)
 
 # Data Directory
 DATA_DIR = 'data'
@@ -76,6 +414,14 @@ TOKEN_FILE = os.path.join(DATA_DIR, 'token.json')
 META_FILE = os.path.join(DATA_DIR, 'meta.json')
 LTP_CACHE_FILE = os.path.join(DATA_DIR, 'ltp_cache.json')
 JSTT_H_CACHE_FILE = os.path.join(DATA_DIR, 'JSTT_H_cache.json')
+BHAV_CACHE_DIR = os.path.join(DATA_DIR, 'bhav_cache')
+
+NSE_BHAV_URL_TEMPLATE = "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{date_str}_F_0000.csv.zip"
+NSE_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Referer": "https://www.nseindia.com/",
+}
 
 # Updated FILES dictionary
 FILES = {
@@ -99,30 +445,58 @@ def get_base64_image(image_path):
                 pass
     return ""
 
-def render_header(target_exp=None):
-    """Renders the top header with logo, title, and right-aligned expiry badge."""
+def render_header(target_exp=None, provider=None, is_live=False):
+    """Renders the top header bar with brand, live feed badge, timestamp, and expiry pill."""
     logo_base64 = get_base64_image('jstt_logo.png')
-    logo_html = f'<img src="data:image/png;base64,{logo_base64}" style="height: 52px; max-height: 52px; width: auto; object-fit: contain; vertical-align: middle; flex-shrink: 0;" />' if logo_base64 else ''
-    
+    logo_html = (
+        f'<img src="data:image/png;base64,{logo_base64}" '
+        f'style="height: 46px; max-height: 46px; width: auto; object-fit: contain; border-radius: 8px; flex-shrink: 0;" />'
+        if logo_base64 else ''
+    )
+
+    now_str = get_ist_now().strftime('%H:%M:%S')
+    if provider:
+        if is_live:
+            feed_pill = (
+                f'<span class="of-pill of-pill-live">'
+                f'<span class="of-dot of-dot-live"></span>Live: {provider}</span>'
+            )
+        else:
+            feed_pill = (
+                f'<span class="of-pill of-pill-cached">'
+                f'<span class="of-dot of-dot-cached"></span>{provider}: EOD / Cached</span>'
+            )
+    else:
+        feed_pill = ''
+
+    time_pill = f'<span class="of-pill">🕒 {now_str} IST</span>'
+
     expiry_html = ''
     if target_exp:
         exp_date = pd.to_datetime(target_exp).date()
         today = get_ist_now().date()
-        days_left = max(0, (exp_date - today).days) 
-        
+        days_left = max(0, (exp_date - today).days)
         exp_str = target_exp.strftime('%d-%b-%Y') if hasattr(target_exp, 'strftime') else str(target_exp)
-        
-        expiry_html = f'<div style="background-color: #e0f2fe; color: #0369a1; padding: 6px 14px; border-radius: 8px; font-weight: 600; font-size: 0.95rem; border: 1px solid #bae6fd; display: flex; align-items: center; gap: 6px; white-space: nowrap; margin-left: auto;"><span style="background: #bae6fd; padding: 2px 8px; border-radius: 4px; color: #075985; margin-right: 4px;">⏳ {days_left} DTE</span><span>📅 Expiry:</span> <strong style="color: #0284c7;">{exp_str}</strong></div>'
-        
+        expiry_html = (
+            f'<span class="of-pill of-pill-expiry">'
+            f'<span class="of-dte-chip">{days_left} DTE</span>'
+            f'📅 {exp_str}</span>'
+        )
+
     st.markdown(f"""
-<div style="display: flex; align-items: center; justify-content: space-between; margin-top: 0.5rem; margin-bottom: 1.2rem; flex-wrap: wrap; gap: 16px;">
-    <div style="display: flex; align-items: center; gap: 16px;">
+<div class="of-topbar">
+    <div class="of-brand">
         {logo_html}
-        <h1 style="margin: 0; padding: 0; color: #1e3a8a; font-size: 1.9rem; font-weight: 700; line-height: 1.3; display: inline-block;">
-            Option Filter
-        </h1>
+        <div>
+            <div class="of-title">Option Filter</div>
+            <div class="of-subtitle">NSE F&amp;O ATM Breakout &amp; Momentum Screener</div>
+        </div>
     </div>
-    {expiry_html}
+    <div class="of-badges">
+        {feed_pill}
+        {time_pill}
+        {expiry_html}
+    </div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -309,6 +683,104 @@ def process_uploaded_files(uploaded_files):
         
     csv_bytes = combined_df.to_csv(index=False).encode('utf-8')
     return csv_bytes, date_display
+
+def _extract_single_csv_from_zip_bytes(zip_bytes):
+    """Extract the first CSV payload from an NSE Bhavcopy ZIP archive."""
+    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as z:
+        csv_files = [f for f in z.namelist() if f.lower().endswith('.csv') and not f.startswith('__MACOSX')]
+        if not csv_files:
+            return None
+        with z.open(csv_files[0]) as f:
+            return f.read()
+
+def fetch_nse_bhavcopy_for_date(target_date, session=None):
+    """Fetch a single trading day's NSE UDiFF F&O Bhavcopy CSV bytes (with local cache)."""
+    if isinstance(target_date, datetime):
+        target_date = target_date.date()
+
+    date_iso = target_date.strftime('%Y-%m-%d')
+    cache_path = os.path.join(BHAV_CACHE_DIR, f"{date_iso}.csv")
+    if os.path.exists(cache_path) and os.path.getsize(cache_path) > 0:
+        with open(cache_path, 'rb') as f:
+            return f.read(), date_iso
+
+    if target_date.weekday() >= 5:
+        return None, None
+
+    url = NSE_BHAV_URL_TEMPLATE.format(date_str=target_date.strftime('%Y%m%d'))
+    client = session or requests
+    try:
+        resp = client.get(url, headers=NSE_HEADERS, timeout=20)
+        if resp.status_code != 200:
+            return None, None
+        csv_bytes = _extract_single_csv_from_zip_bytes(resp.content)
+        if not csv_bytes:
+            return None, None
+        os.makedirs(BHAV_CACHE_DIR, exist_ok=True)
+        with open(cache_path, 'wb') as f:
+            f.write(csv_bytes)
+        return csv_bytes, date_iso
+    except Exception:
+        return None, None
+
+def find_latest_nse_bhavcopy(start_date, max_lookback_days=14, session=None):
+    """Walk backwards from start_date to find the latest available NSE F&O Bhavcopy."""
+    for offset in range(max_lookback_days):
+        candidate = start_date - timedelta(days=offset)
+        if candidate.weekday() >= 5:
+            continue
+        csv_bytes, date_iso = fetch_nse_bhavcopy_for_date(candidate, session=session)
+        if csv_bytes:
+            return candidate, csv_bytes, date_iso
+    return None, None, None
+
+def fetch_nse_bhavcopy_range(start_date, end_date, session=None):
+    """Fetch and combine NSE UDiFF F&O Bhavcopies across an inclusive date range."""
+    if start_date > end_date:
+        start_date, end_date = end_date, start_date
+
+    span_days = (end_date - start_date).days
+    if span_days > 31:
+        return None, None, "Please select a date range of 31 days or fewer."
+
+    own_session = session is None
+    sess = session or requests.Session()
+    if own_session:
+        sess.headers.update(NSE_HEADERS)
+
+    collected = []
+    try:
+        for offset in range(span_days + 1):
+            d = start_date + timedelta(days=offset)
+            csv_bytes, date_iso = fetch_nse_bhavcopy_for_date(d, session=sess)
+            if csv_bytes:
+                collected.append((date_iso, csv_bytes))
+    finally:
+        if own_session:
+            sess.close()
+
+    if not collected:
+        return None, None, f"No NSE Bhavcopy files found between {start_date.strftime('%Y-%m-%d')} and {end_date.strftime('%Y-%m-%d')}."
+
+    dfs = [pd.read_csv(io.BytesIO(raw)) for _, raw in collected]
+    dates = [label for label, _ in collected]
+    combined_df = pd.concat(dfs, ignore_index=True)
+    date_display = f"{', '.join(dates)} ({len(dates)} days)" if len(dates) > 1 else dates[0]
+    return combined_df.to_csv(index=False).encode('utf-8'), date_display, None
+
+def fetch_single_nse_bhavcopy(target_date, session=None):
+    """Fetch NSE Bhavcopy for target_date, falling back to latest prior trading day if holiday/weekend."""
+    own_session = session is None
+    sess = session or requests.Session()
+    if own_session:
+        sess.headers.update(NSE_HEADERS)
+
+    try:
+        found_date, csv_bytes, date_iso = find_latest_nse_bhavcopy(target_date, session=sess)
+        return found_date, csv_bytes, date_iso
+    finally:
+        if own_session:
+            sess.close()
 
 def load_api_creds():
     if os.path.exists(TOKEN_FILE):
@@ -811,22 +1283,178 @@ def fetch_ltp(instrument_keys, access_token, provider="Upstox", client_id="", ws
 
     return results
 
-def display_option_chain(df, access_token, api_provider="Upstox", client_id="", ws_creds=None):
-    st.caption(f"Last Updated: {get_ist_now().strftime('%H:%M:%S')} IST")
+DEFAULT_FILTERS = {
+    "search": "",
+    "filter_metric": "%C",
+    "min_pct": "",
+    "max_pct": "",
+    "min_strike": "1000",
+    "max_lot": "",
+    "inside": "All",
+    "sort_by": "%P",
+    "color": "On",
+    "layout": "↔️ Split",
+    "chk_tv": True,
+    "chk_tp": True,
+    "chk_broker": True,
+}
+
+def _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, format_dict, theme):
+    """Render a styled CE or PE option chain table with dynamic row height."""
+    table_height = min(1150, max(280, 44 + len(df_side) * 35))
+    st.dataframe(
+        df_side[display_cols].style
+        .set_properties(**{
+            'font-weight': '600',
+            'text-align': 'center',
+            'font-size': '15px',
+        })
+        .apply(color_hcl_fn, subset=['%H', '%C', '%L'])
+        .apply(color_p_fn, subset=['%P'])
+        .format(format_dict),
+        width="stretch",
+        height=table_height,
+    )
+
+def render_filter_sidebar():
+    """Render the docked right Filters sidebar outside the table auto-refresh fragment."""
+    if "saved_filters" not in st.session_state:
+        st.session_state["saved_filters"] = dict(DEFAULT_FILTERS)
+
+    sf = st.session_state["saved_filters"]
+
+    with st.container(key="right_filter_sidebar"):
+        dh_arrow, dh_title, dh_reset = st.columns([0.65, 1.85, 0.9], vertical_alignment="center")
+        with dh_arrow:
+            st.html(
+                '<label for="of-filter-toggle-cb" id="of-filter-collapse-btn" class="of-sidebar-arrow-btn" '
+                'title="Collapse Filters sidebar" aria-label="Collapse Filters sidebar">'
+                '<span class="of-material-icon">keyboard_double_arrow_right</span></label>'
+            )
+        dh_title.markdown("### 🎛️ Filters")
+        if dh_reset.button("↺", key="reset_filters_btn", help="Reset all filters", width="stretch"):
+            st.session_state["saved_filters"] = dict(DEFAULT_FILTERS)
+            for wk in (
+                "search_query_input", "filter_metric_select", "min_pct_input_box",
+                "max_pct_input_box", "min_strike_input_box", "max_lot_input_box",
+                "inside_filter_select", "sort_by_select", "color_toggle_radio",
+                "table_layout_radio", "chk_tv", "chk_tp", "chk_broker",
+            ):
+                st.session_state.pop(wk, None)
+            st.rerun()
+
+        st.markdown("---")
+        metric_opts = ["%H", "%C", "%L", "%P"]
+        zone_opts = ["All", "abv H", "H - C", "C - L", "blw L"]
+        sort_opts = ["%P", "%H", "%C", "%L", "Diff", "Lot Size", "Symbol", "Sr."]
+        color_opts = ["On", "Off"]
+        layout_opts = ["↔️ Split", "📈 CE Max", "📉 PE Max"]
+
+        search_query = st.text_input(
+            "🔍 Search",
+            value=sf["search"],
+            placeholder="Symbol or scrip...",
+            key="search_query_input",
+        )
+        z_col, s_col = st.columns(2)
+        inside_filter = z_col.selectbox(
+            "🎯 Zone",
+            options=zone_opts,
+            index=zone_opts.index(sf["inside"]) if sf["inside"] in zone_opts else 0,
+            key="inside_filter_select",
+        )
+        sort_by = s_col.selectbox(
+            "↕️ Sort By",
+            options=sort_opts,
+            index=sort_opts.index(sf["sort_by"]) if sf["sort_by"] in sort_opts else 0,
+            key="sort_by_select",
+        )
+
+        filter_metric = st.selectbox(
+            "Filter Metric",
+            options=metric_opts,
+            index=metric_opts.index(sf["filter_metric"]) if sf["filter_metric"] in metric_opts else 1,
+            key="filter_metric_select",
+        )
+        p1, p2 = st.columns(2)
+        min_pct_input = p1.text_input("🔺 Min %", value=sf["min_pct"], placeholder=">= 90", key="min_pct_input_box")
+        max_pct_input = p2.text_input("🔻 Max %", value=sf["max_pct"], placeholder="<= 140", key="max_pct_input_box")
+
+        m1, m2 = st.columns(2)
+        min_strike_input = m1.text_input("Min Strike", value=sf["min_strike"], placeholder=">= Strike", key="min_strike_input_box")
+        max_lot_input = m2.text_input("📦 Max Lot", value=sf["max_lot"], placeholder="<= Lot", key="max_lot_input_box")
+
+        color_toggle = st.radio(
+            "🎨 Shading",
+            options=color_opts,
+            index=color_opts.index(sf["color"]) if sf["color"] in color_opts else 0,
+            horizontal=True,
+            key="color_toggle_radio",
+        )
+        layout_view = st.radio(
+            "Layout",
+            options=layout_opts,
+            index=layout_opts.index(sf["layout"]) if sf["layout"] in layout_opts else 0,
+            key="table_layout_radio",
+        )
+
+        st.caption("Scrip Columns")
+        show_tv_scrip = st.checkbox("Tradingview Scrip", value=sf["chk_tv"], key="chk_tv")
+        show_tp_scrip = st.checkbox("Trade Point Scrip", value=sf["chk_tp"], key="chk_tp")
+        show_broker_scrip = st.checkbox("Broker Scrip", value=sf["chk_broker"], key="chk_broker")
+
+        st.session_state["saved_filters"] = {
+            "search": search_query,
+            "filter_metric": filter_metric,
+            "min_pct": min_pct_input,
+            "max_pct": max_pct_input,
+            "min_strike": min_strike_input,
+            "max_lot": max_lot_input,
+            "inside": inside_filter,
+            "sort_by": sort_by,
+            "color": color_toggle,
+            "layout": layout_view,
+            "chk_tv": show_tv_scrip,
+            "chk_tp": show_tp_scrip,
+            "chk_broker": show_broker_scrip,
+        }
+
+    # Client-side CSS checkbox toggle so opening/closing Filters never triggers a table reload
+    st.html(
+        '<input type="checkbox" id="of-filter-toggle-cb" '
+        'style="position:fixed;opacity:0;pointer-events:none;width:0;height:0;" />'
+        '<label for="of-filter-toggle-cb" id="of-filter-expand-btn" '
+        'class="of-sidebar-arrow-btn of-filter-expand-btn" '
+        'title="Open Filters sidebar" aria-label="Open Filters sidebar">'
+        '<span class="of-material-icon">keyboard_double_arrow_left</span></label>'
+    )
+    return st.session_state["saved_filters"]
+
+def display_option_chain(df, access_token, api_provider="Definedge", client_id="", ws_creds=None, filters=None, fetch_live=True):
     if df.empty:
-        st.info("No data to display. Please upload JSTT Bhavcopy files in the sidebar.")
+        st.info("No data to display. Fetch or upload NSE Bhavcopy files in the sidebar.")
         return
+
+    df = df.copy()
 
     if access_token:
         all_keys = df['instrument_key'].dropna().unique().tolist()
-        fetched_data = fetch_ltp(all_keys, access_token, provider=api_provider, client_id=client_id, ws_creds=ws_creds)
-        if fetched_data:
-            save_ltp_cache(fetched_data)
-            ltp_cache = fetched_data
+        cached_snapshot = st.session_state.get('ltp_snapshot')
+        has_all_keys = isinstance(cached_snapshot, dict) and all(k in cached_snapshot for k in all_keys)
+
+        if fetch_live or not has_all_keys:
+            fetched_data = fetch_ltp(all_keys, access_token, provider=api_provider, client_id=client_id, ws_creds=ws_creds)
+            if fetched_data:
+                save_ltp_cache(fetched_data)
+                st.session_state['ltp_snapshot'] = fetched_data
+                ltp_cache = fetched_data
+            else:
+                ltp_cache = cached_snapshot if isinstance(cached_snapshot, dict) else load_ltp_cache()
+                st.session_state['ltp_snapshot'] = ltp_cache
+                st.warning(f"⚠️ Failed to fetch live LTP from {api_provider}. Make sure your credentials are valid. Displaying last cached data.")
         else:
-            ltp_cache = load_ltp_cache()
-            st.warning(f"⚠️ Failed to fetch live LTP from {api_provider}. Make sure your credentials are valid. Displaying last cached data.")
-        
+            ltp_cache = cached_snapshot
+
         ltp_data = {k: ltp_cache.get(k, 0.0) for k in all_keys}
         df['ltp'] = df['instrument_key'].map(ltp_data).fillna(0.0)
     else:
@@ -924,71 +1552,39 @@ def display_option_chain(df, access_token, api_provider="Upstox", client_id="", 
     trigger_col_name = 'JSTT-H'
     df = df.rename(columns={'Trigger': trigger_col_name})
 
-    # --- DASHBOARD CONTROLS ---
-    st.markdown("---")
-    
-    col_f0, col_f1, col_f2, col_f3, col_inside, col_f4, col_f5, col_f6 = st.columns([1.1, 2.2, 0.8, 0.8, 0.9, 0.8, 0.6, 0.9])
-    
-    with col_f0:
-        search_query = st.text_input("🔍 Search:", value="", placeholder="Search anything...", key="search_query_input")
-        
-    with col_f1:
-        sc1, sc2, sc3 = st.columns(3)
-        # Filter View defaults to %C (index 1) and is STRICTLY for the range filters.
-        filter_metric = sc1.selectbox("Filter View:", options=["%H", "%C", "%L", "%P"], index=1, key="filter_metric_select")
-        min_pct_input = sc2.text_input("🔺 Min % :", value="", placeholder="e.g. >=90")
-        max_pct_input = sc3.text_input("🔻 Max % :", value="", placeholder="e.g. <=140")
-        
-    with col_f2:
-        min_strike_input = st.text_input("Min Price:", value="1000", placeholder=">= Price")
-        
-    with col_f3:
-        max_lot_input = st.text_input("📦 Max Lot:", value="", placeholder="<= Lot Size")
+    sf = filters if filters is not None else st.session_state.get("saved_filters", dict(DEFAULT_FILTERS))
+    search_query = sf["search"]
+    filter_metric = sf["filter_metric"]
+    min_pct_input = sf["min_pct"]
+    max_pct_input = sf["max_pct"]
+    min_strike_input = sf["min_strike"]
+    max_lot_input = sf["max_lot"]
+    inside_filter = sf["inside"]
+    sort_by = sf["sort_by"]
+    color_toggle = sf["color"]
+    layout_view = sf["layout"]
+    show_tv_scrip = sf["chk_tv"]
+    show_tp_scrip = sf["chk_tp"]
+    show_broker_scrip = sf["chk_broker"]
 
-    with col_inside:
-        # Inside filter dropdown
-        inside_filter = st.selectbox(
-            "🎯 Inside:", 
-            options=["All", "abv H", "H - C", "C - L", "blw L"], 
-            index=0, 
-            key="inside_filter_select"
-        )
+    main_col = st.container()
 
-    with col_f4:
-        # Sort is strictly handled via this Dropdown independent of the filter above
-        sort_by = st.selectbox("↕️ Sort:", options=["%P", "%H", "%C", "%L", "Diff", "Lot Size", "Symbol", "Sr."], index=0, key="sort_by_select")
-    
-    with col_f5:
-        color_toggle = st.radio("🎨 Color:", options=["On", "Off"], key="color_toggle_radio")
-        
-    with col_f6:
-        layout_view = st.radio(
-            "Layout:",
-            options=["↔️ Split", "📈 CE Max", "📉 PE Max"],
-            key="table_layout_radio"
-        )
-
-    # --- NEW FEATURE: SCRIP VISIBILITY TOGGLES ---
-    st.markdown("""
-    <style>
-        /* Target the specific checkbox keys to pull them up into the blank space */
-        div.st-key-chk_tv, div.st-key-chk_tp, div.st-key-chk_broker {
-            margin-top: -45px !important;
-        }
-    </style>
-    """, unsafe_allow_html=True)
-    
-    scrip_col1, scrip_col2, scrip_col3, empty_col = st.columns([1.5, 1.5, 1.5, 5.5])
-    
-    with scrip_col1:
-        show_tv_scrip = st.checkbox("Tradingview Scrip", value=True, key="chk_tv")
-    with scrip_col2:
-        show_tp_scrip = st.checkbox("Trade Point Scrip", value=True, key="chk_tp")
-    with scrip_col3:
-        show_broker_scrip = st.checkbox("Broker Scrip", value=True, key="chk_broker")
-        
-    st.markdown("---")
-    # ----------------------------------------
+    # Active filter summary pills rendered inside main_col
+    active_chips = []
+    if search_query.strip():
+        active_chips.append(f"🔍 {search_query.strip()}")
+    if min_strike_input.strip():
+        active_chips.append(f"Strike ≥ {min_strike_input.strip()}")
+    if max_lot_input.strip():
+        active_chips.append(f"Lot ≤ {max_lot_input.strip()}")
+    if min_pct_input.strip() or max_pct_input.strip():
+        active_chips.append(f"{filter_metric}: {min_pct_input.strip() or '—'} to {max_pct_input.strip() or '—'}")
+    if inside_filter != "All":
+        active_chips.append(f"🎯 {inside_filter}")
+    active_chips.append(f"↕️ {sort_by}")
+    with main_col:
+        chips_html = "".join(f'<span class="of-chip">{c}</span>' for c in active_chips)
+        st.markdown(f'<div class="of-active-bar">{chips_html}</div>', unsafe_allow_html=True)
 
     # Apply Global Search Filter
     if search_query.strip():
@@ -1083,143 +1679,161 @@ def display_option_chain(df, access_token, api_provider="Upstox", client_id="", 
         
     display_cols = [col for col in display_cols if col in calls_df.columns]
     
-    # ---------------- DYNAMIC COLOR LOGIC ----------------
-    
-    # Check if the user is actively filtering via the Min/Max text inputs
-    is_filter_active = bool(min_pct_input.strip() or max_pct_input.strip())
-    
-    # Green-only dynamic gradient shading exclusively for %H, %C, %L (starts at > 85%)
-    # If a filter is applied, the selected column is painted solid light gray instead to stand out.
-    def color_hcl_percent(s):
-        if color_toggle == "Off":
-            return [''] * len(s)
-            
-        styles = []
-        s_numeric = pd.to_numeric(s, errors='coerce').fillna(0)
-        
-        # Check if THIS specific column is the one being filtered
-        is_filtered_col = is_filter_active and (s.name == filter_metric)
-        
-        # Determine the maximum value above 85 to scale the gradient
-        max_pos = s_numeric[s_numeric > 85].max() if not s_numeric[s_numeric > 85].empty else 86
-        range_pos = max_pos - 85 if max_pos > 85 else 1  # Guard against division by zero
-        
-        for val in s_numeric:
-            if is_filtered_col:
-                styles.append('background-color: #d3d3d3; color: black;') # Overwrite with Light gray
-                continue
-                
-            if val <= 85:
-                styles.append('')
-            else:
-                intensity = min((val - 85) / range_pos, 1.0)
-                alpha = 0.15 + (0.85 * intensity) 
-                text_color = 'white' if alpha > 0.55 else 'black'
-                styles.append(f'background-color: rgba(0, 128, 0, {alpha}); color: {text_color};')
-                
-        return styles
+    # --- KPI SUMMARY STRIP ---
+    total_cnt = len(df)
+    ce_cnt = len(calls_df)
+    pe_cnt = len(puts_df)
+    abv_h_cnt = int((df['ltp'] > df[trigger_col_name]).sum()) if total_cnt else 0
+    hc_cnt = int(((df['ltp'] <= df[trigger_col_name]) & (df['ltp'] >= df['JSTT-C'])).sum()) if total_cnt else 0
+    pos_p_cnt = int((df['%P'] > 0).sum()) if total_cnt else 0
+    breadth_pct = round((pos_p_cnt / total_cnt) * 100, 1) if total_cnt else 0.0
+    abv_h_pct = round((abv_h_cnt / total_cnt) * 100, 1) if total_cnt else 0.0
+    if total_cnt:
+        top_row = df.loc[df['%P'].idxmax()]
+        top_mover = f"{top_row['Symbol']} {top_row['OptionType']}"
+        top_mover_pct = f"{top_row['%P']:+.2f}%"
+    else:
+        top_mover = "—"
+        top_mover_pct = "No matching rows"
 
-    # Existing red/green dynamic gradient shading exclusively for %P
-    # If a filter is applied, the selected column is painted solid light gray instead to stand out.
-    def color_p_percent(s):
-        if color_toggle == "Off":
-            return [''] * len(s)
-            
-        styles = []
-        s_numeric = pd.to_numeric(s, errors='coerce').fillna(0)
-        
-        # Check if THIS specific column is the one being filtered
-        is_filtered_col = is_filter_active and (s.name == filter_metric)
-        
-        max_pos = s_numeric[s_numeric > 0].max() if not s_numeric[s_numeric > 0].empty else 1
-        min_neg = s_numeric[s_numeric < 0].min() if not s_numeric[s_numeric < 0].empty else -1
-        
-        for val in s_numeric:
-            if is_filtered_col:
-                styles.append('background-color: #d3d3d3; color: black;') # Overwrite with Light gray
-                continue
-                
-            if val == 0:
-                styles.append('')
-            elif val > 0:
-                intensity = val / max_pos
-                alpha = 0.15 + (0.85 * intensity) 
-                text_color = 'white' if alpha > 0.55 else 'black'
-                styles.append(f'background-color: rgba(0, 128, 0, {alpha}); color: {text_color};')
-            else:
-                intensity = val / min_neg
-                alpha = 0.15 + (0.85 * intensity)
-                text_color = 'white' if alpha > 0.55 else 'black'
-                styles.append(f'background-color: rgba(255, 0, 0, {alpha}); color: {text_color};')
-                
-        return styles
-        
-    # -----------------------------------------------------
+    with main_col:
+        st.markdown(f"""
+<div class="of-kpi-grid">
+    <div class="of-kpi-card">
+        <div class="of-kpi-label">Filtered Contracts</div>
+        <div class="of-kpi-value">{total_cnt}</div>
+        <div class="of-kpi-sub">{ce_cnt} CE · {pe_cnt} PE</div>
+    </div>
+    <div class="of-kpi-card">
+        <div class="of-kpi-label">Above JSTT-H</div>
+        <div class="of-kpi-value" style="color: {THEME['kpi_green']};">{abv_h_cnt}</div>
+        <div class="of-kpi-sub">{abv_h_pct}% breaking weekly high</div>
+    </div>
+    <div class="of-kpi-card">
+        <div class="of-kpi-label">H – C Consolidation</div>
+        <div class="of-kpi-value" style="color: {THEME['kpi_blue']};">{hc_cnt}</div>
+        <div class="of-kpi-sub">Between JSTT-C &amp; JSTT-H</div>
+    </div>
+    <div class="of-kpi-card">
+        <div class="of-kpi-label">Bullish Breadth (%P &gt; 0)</div>
+        <div class="of-kpi-value">{breadth_pct}%</div>
+        <div class="of-kpi-sub">{pos_p_cnt} of {total_cnt} positive</div>
+    </div>
+    <div class="of-kpi-card">
+        <div class="of-kpi-label">Top Mover (%P)</div>
+        <div class="of-kpi-value" style="font-size: 1.12rem;">{top_mover}</div>
+        <div class="of-kpi-sub" style="color: {THEME['kpi_green']}; font-weight: 700;">{top_mover_pct}</div>
+    </div>
+</div>
+""", unsafe_allow_html=True)
 
-    format_dict = {
-        '%H': '{:.2f}%',
-        '%C': '{:.2f}%',
-        '%L': '{:.2f}%',
-        '%P': '{:.2f}%',
-        trigger_col_name: '{:.2f}',
-        'JSTT-C': '{:.2f}',
-        'JSTT-L': '{:.2f}',
-        'Diff': '{:.2f}',
-        'ltp': '{:.2f}',
-        'StrikePrice': '{:.2f}',
-        'Lot Size': '{:d}'
-    }
+        # ---------------- DYNAMIC COLOR LOGIC ----------------
+        is_filter_active = bool(min_pct_input.strip() or max_pct_input.strip())
 
-    # Render layout without explicit column_config overrides since we filter via display_cols array
-    if layout_view == "↔️ Split":
-        col1, col2 = st.columns(2)
-        with col1:
-            st.subheader(f"Calls (CE) ({len(calls_df)})")
-            st.dataframe(
-                calls_df[display_cols].style
-                .apply(color_hcl_percent, subset=['%H', '%C', '%L'])
-                .apply(color_p_percent, subset=['%P'])
-                .format(format_dict)
-                .set_properties(**{'font-weight': '600', 'text-align': 'center', 'font-size': '16px'}),
-                use_container_width=True,
-                height=1800
+        def color_hcl_percent(s):
+            if color_toggle == "Off":
+                return [''] * len(s)
+
+            styles = []
+            s_numeric = pd.to_numeric(s, errors='coerce').fillna(0)
+            is_filtered_col = is_filter_active and (s.name == filter_metric)
+
+            max_pos = s_numeric[s_numeric > 85].max() if not s_numeric[s_numeric > 85].empty else 86
+            range_pos = max_pos - 85 if max_pos > 85 else 1
+
+            for val in s_numeric:
+                if is_filtered_col:
+                    styles.append(f"background-color: {THEME['filtered_bg']}; color: {THEME['filtered_text']};")
+                    continue
+
+                if val <= 85:
+                    styles.append('')
+                else:
+                    intensity = min((val - 85) / range_pos, 1.0)
+                    alpha = 0.16 + (0.74 * intensity)
+                    text_color = '#ffffff' if (alpha > 0.52 or THEME_MODE == 'dark') else THEME['cell_text']
+                    styles.append(f'background-color: rgba(16, 185, 129, {alpha}); color: {text_color};')
+
+            return styles
+
+        def color_p_percent(s):
+            if color_toggle == "Off":
+                return [''] * len(s)
+
+            styles = []
+            s_numeric = pd.to_numeric(s, errors='coerce').fillna(0)
+            is_filtered_col = is_filter_active and (s.name == filter_metric)
+
+            max_pos = s_numeric[s_numeric > 0].max() if not s_numeric[s_numeric > 0].empty else 1
+            min_neg = s_numeric[s_numeric < 0].min() if not s_numeric[s_numeric < 0].empty else -1
+
+            for val in s_numeric:
+                if is_filtered_col:
+                    styles.append(f"background-color: {THEME['filtered_bg']}; color: {THEME['filtered_text']};")
+                    continue
+
+                if val == 0:
+                    styles.append('')
+                elif val > 0:
+                    intensity = val / max_pos
+                    alpha = 0.16 + (0.74 * intensity)
+                    text_color = '#ffffff' if (alpha > 0.52 or THEME_MODE == 'dark') else THEME['cell_text']
+                    styles.append(f'background-color: rgba(16, 185, 129, {alpha}); color: {text_color};')
+                else:
+                    intensity = val / min_neg
+                    alpha = 0.16 + (0.74 * intensity)
+                    text_color = '#ffffff' if (alpha > 0.52 or THEME_MODE == 'dark') else THEME['cell_text']
+                    styles.append(f'background-color: rgba(239, 68, 68, {alpha}); color: {text_color};')
+
+            return styles
+
+        format_dict = {
+            '%H': '{:.2f}%',
+            '%C': '{:.2f}%',
+            '%L': '{:.2f}%',
+            '%P': '{:.2f}%',
+            trigger_col_name: '{:.2f}',
+            'JSTT-C': '{:.2f}',
+            'JSTT-L': '{:.2f}',
+            'Diff': '{:.2f}',
+            'ltp': '{:.2f}',
+            'StrikePrice': '{:.2f}',
+            'Lot Size': '{:d}'
+        }
+
+        if layout_view == "↔️ Split":
+            col1, col2 = st.columns(2)
+            with col1:
+                st.markdown(
+                    f'<div class="of-side-header"><span class="of-side-title">📈 Calls (CE)</span>'
+                    f'<span class="of-count-ce">{len(calls_df)} contracts</span></div>',
+                    unsafe_allow_html=True,
+                )
+                _render_option_table(calls_df, display_cols, color_hcl_percent, color_p_percent, format_dict, THEME)
+
+            with col2:
+                st.markdown(
+                    f'<div class="of-side-header"><span class="of-side-title">📉 Puts (PE)</span>'
+                    f'<span class="of-count-pe">{len(puts_df)} contracts</span></div>',
+                    unsafe_allow_html=True,
+                )
+                _render_option_table(puts_df, display_cols, color_hcl_percent, color_p_percent, format_dict, THEME)
+
+        elif layout_view == "📈 CE Max":
+            st.markdown(
+                f'<div class="of-side-header"><span class="of-side-title">📈 Calls (CE)</span>'
+                f'<span class="of-count-ce">{len(calls_df)} contracts</span></div>',
+                unsafe_allow_html=True,
             )
+            _render_option_table(calls_df, display_cols, color_hcl_percent, color_p_percent, format_dict, THEME)
 
-        with col2:
-            st.subheader(f"Puts (PE) ({len(puts_df)})")
-            st.dataframe(
-                puts_df[display_cols].style
-                .apply(color_hcl_percent, subset=['%H', '%C', '%L'])
-                .apply(color_p_percent, subset=['%P'])
-                .format(format_dict)
-                .set_properties(**{'font-weight': '600', 'text-align': 'center', 'font-size': '16px'}),
-                use_container_width=True,
-                height=1800
+        elif layout_view == "📉 PE Max":
+            st.markdown(
+                f'<div class="of-side-header"><span class="of-side-title">📉 Puts (PE)</span>'
+                f'<span class="of-count-pe">{len(puts_df)} contracts</span></div>',
+                unsafe_allow_html=True,
             )
-            
-    elif layout_view == "📈 CE Max":
-        st.subheader(f"Calls (CE) ({len(calls_df)})")
-        st.dataframe(
-            calls_df[display_cols].style
-            .apply(color_hcl_percent, subset=['%H', '%C', '%L'])
-            .apply(color_p_percent, subset=['%P'])
-            .format(format_dict)
-            .set_properties(**{'font-weight': '600', 'text-align': 'center', 'font-size': '16px'}),
-            use_container_width=True,
-            height=1800
-        )
-        
-    elif layout_view == "📉 PE Max":
-        st.subheader(f"Puts (PE) ({len(puts_df)})")
-        st.dataframe(
-            puts_df[display_cols].style
-            .apply(color_hcl_percent, subset=['%H', '%C', '%L'])
-            .apply(color_p_percent, subset=['%P'])
-            .format(format_dict)
-            .set_properties(**{'font-weight': '600', 'text-align': 'center', 'font-size': '16px'}),
-            use_container_width=True,
-            height=1800
-        )
+            _render_option_table(puts_df, display_cols, color_hcl_percent, color_p_percent, format_dict, THEME)
 
 # Secret Handling (Client View Mode vs Sidebar Admin Mode)
 def has_secret(key):
@@ -1306,9 +1920,9 @@ if is_client_view:
 
 else:
     with st.sidebar:
-        st.title("Settings & Uploads")
+        st.title("⚙️ Control Panel")
         
-        api_provider = st.radio("API Provider", ["Upstox", "Definedge"], index=0)
+        api_provider = st.radio("API Provider", ["Definedge", "Upstox"], index=0, horizontal=True)
         
         creds = load_api_creds()
         
@@ -1429,53 +2043,175 @@ else:
         if 'NSE_JSON' in meta and os.path.exists(NSE_JSON_PATH):
             st.caption(f"📅 Data Date: {meta['NSE_JSON']}")
 
-        # Strike Selection Uploader
+        today_ist = get_ist_now().date()
+
+        def _render_manual_upload(target_key, uploader_label, uploader_key, success_label, accept_multiple=False):
+            """Render a collapsed manual upload expander for a Bhavcopy field."""
+            session_key = f"_last_upload_{uploader_key}"
+            msg_key = f"_upload_msg_{uploader_key}"
+            with st.expander("Manual Upload", expanded=False):
+                if msg_key in st.session_state:
+                    st.success(st.session_state.pop(msg_key))
+                uploaded = st.file_uploader(
+                    uploader_label,
+                    type=['csv', 'zip'],
+                    accept_multiple_files=accept_multiple,
+                    key=uploader_key
+                )
+                if not uploaded:
+                    st.session_state.pop(session_key, None)
+                    return
+                files = uploaded if isinstance(uploaded, list) else [uploaded]
+                upload_sig = tuple(getattr(f, 'file_id', getattr(f, 'name', '')) for f in files)
+                if st.session_state.get(session_key) == upload_sig:
+                    return
+                csv_bytes, csv_name = process_uploaded_files(uploaded)
+                if csv_bytes:
+                    with open(FILES[target_key], 'wb') as f:
+                        f.write(csv_bytes)
+                    if csv_name:
+                        save_meta(target_key, csv_name)
+                    st.session_state[session_key] = upload_sig
+                    st.session_state[msg_key] = f"{success_label} updated from {csv_name or 'uploaded file'}!"
+                    st.rerun()
+
+        # 1. Strike Selection (ATM)
         st.subheader("1. Strike Selection (ATM)")
-        uploaded_strike = st.file_uploader("Upload Strike Selection Bhavcopy (CSV/ZIP)", type=['csv', 'zip'], key='strike_sel')
-        if uploaded_strike is not None:
-            csv_bytes, csv_name = process_uploaded_files(uploaded_strike)
-            if csv_bytes and csv_name:
+        if "strike_nse_date_picker" not in st.session_state:
+            default_strike_date = today_ist
+            saved_strike = meta.get('Strike_Selection', '')
+            if re.fullmatch(r'\d{4}-\d{2}-\d{2}', saved_strike):
+                try:
+                    default_strike_date = min(datetime.strptime(saved_strike, '%Y-%m-%d').date(), today_ist)
+                except ValueError:
+                    pass
+            st.session_state["strike_nse_date_picker"] = default_strike_date
+
+        sc_d, sc_b = st.columns([1.3, 1.0])
+        strike_pick_date = sc_d.date_input("Select Date", max_value=today_ist, key="strike_nse_date_picker", label_visibility="collapsed")
+        if sc_b.button("📥 Fetch", key="fetch_strike_nse_btn", use_container_width=True):
+            with st.spinner("Fetching Strike Selection from NSE..."):
+                found_date, csv_bytes, csv_name = fetch_single_nse_bhavcopy(strike_pick_date)
+            if csv_bytes:
                 with open(FILES['Strike_Selection'], 'wb') as f:
                     f.write(csv_bytes)
                 save_meta('Strike_Selection', csv_name)
-                st.success(f"Strike Selection file updated from {csv_name}!")
+                if found_date != strike_pick_date:
+                    st.success(f"Loaded {csv_name} (latest available before {strike_pick_date}).")
+                else:
+                    st.success(f"Strike Selection updated for {csv_name}!")
+                st.rerun()
+            else:
+                st.error(f"No NSE Bhavcopy found on or before {strike_pick_date}.")
+
+        _render_manual_upload(
+            'Strike_Selection',
+            "Upload Strike Selection Bhavcopy (CSV/ZIP)",
+            'strike_sel',
+            "Strike Selection file"
+        )
 
         meta = load_meta()
         if 'Strike_Selection' in meta and os.path.exists(FILES['Strike_Selection']):
             st.caption(f"📅 Data Date: {meta['Strike_Selection']}")
 
-        # Previous Day Bhavcopy Uploader
+        # 2. Previous Day Bhavcopy
         st.subheader("2. Previous Day Bhavcopy")
-        use_custom_prev_bhav = st.checkbox("Upload custom Previous Day Bhavcopy", value=False, key="use_prev_bhav_check")
+        if "use_prev_bhav_check" not in st.session_state:
+            st.session_state["use_prev_bhav_check"] = bool(meta.get("USE_PREV_BHAV", False))
+        use_custom_prev_bhav = st.checkbox("Use separate Previous Day Bhavcopy", key="use_prev_bhav_check")
+        if bool(use_custom_prev_bhav) != bool(meta.get("USE_PREV_BHAV", False)):
+            save_meta("USE_PREV_BHAV", bool(use_custom_prev_bhav))
         
         if use_custom_prev_bhav:
-            uploaded_prev = st.file_uploader("Upload Previous Day Bhavcopy (CSV/ZIP)", type=['csv', 'zip'], key='prev_sel')
-            if uploaded_prev is not None:
-                csv_content, csv_name = process_uploaded_files(uploaded_prev)
-                if csv_content:
-                    with open(FILES['Prev_Bhavcopy'], 'wb') as f:
-                        f.write(csv_content)
-                    if csv_name:
-                        save_meta('Prev_Bhavcopy', csv_name)
-                    st.success(f"Previous Bhavcopy file updated from {csv_name}!")
+            if "prev_nse_date_picker" not in st.session_state:
+                default_prev_date = today_ist - timedelta(days=1)
+                saved_prev = meta.get('Prev_Bhavcopy', '')
+                if re.fullmatch(r'\d{4}-\d{2}-\d{2}', saved_prev):
+                    try:
+                        default_prev_date = min(datetime.strptime(saved_prev, '%Y-%m-%d').date(), today_ist)
+                    except ValueError:
+                        pass
+                st.session_state["prev_nse_date_picker"] = default_prev_date
 
+            pc_d, pc_b = st.columns([1.3, 1.0])
+            prev_pick_date = pc_d.date_input("Select Previous Date", max_value=today_ist, key="prev_nse_date_picker", label_visibility="collapsed")
+            if pc_b.button("📥 Fetch", key="fetch_prev_nse_btn", use_container_width=True):
+                with st.spinner("Fetching Previous Day from NSE..."):
+                    found_date, csv_bytes, csv_name = fetch_single_nse_bhavcopy(prev_pick_date)
+                if csv_bytes:
+                    with open(FILES['Prev_Bhavcopy'], 'wb') as f:
+                        f.write(csv_bytes)
+                    save_meta('Prev_Bhavcopy', csv_name)
+                    if found_date != prev_pick_date:
+                        st.success(f"Loaded {csv_name} (latest available before {prev_pick_date}).")
+                    else:
+                        st.success(f"Previous Bhavcopy updated for {csv_name}!")
+                    st.rerun()
+                else:
+                    st.error(f"No NSE Bhavcopy found on or before {prev_pick_date}.")
+
+            _render_manual_upload(
+                'Prev_Bhavcopy',
+                "Upload Previous Day Bhavcopy (CSV/ZIP)",
+                'prev_sel',
+                "Previous Bhavcopy file"
+            )
+
+            meta = load_meta()
             if 'Prev_Bhavcopy' in meta and os.path.exists(FILES['Prev_Bhavcopy']):
                 st.caption(f"📅 Data Date: {meta['Prev_Bhavcopy']}")
         else:
             st.info("Using Strike Selection (ATM) as Previous Day Bhavcopy.")
 
-        # JSTT Uploader
+        # 3. JSTT Bhavcopy
         st.subheader("3. JSTT Bhavcopy")
-        uploaded_wh = st.file_uploader("Upload JSTT Bhavcopy (Multiple CSVs or ZIP)", type=['csv', 'zip'], accept_multiple_files=True, key='wh_sel')
-        if uploaded_wh:
-            csv_content, csv_name = process_uploaded_files(uploaded_wh)
-            if csv_content:
-                with open(FILES['JSTT_H'], 'wb') as f:
-                    f.write(csv_content)
-                if csv_name:
-                    save_meta('JSTT_H', csv_name)
-                st.success(f"JSTT file updated from {csv_name}!")
+        if "jstt_nse_date_range_picker" not in st.session_state:
+            found_jstt_dates = re.findall(r'\d{4}-\d{2}-\d{2}', meta.get('JSTT_H', ''))
+            if found_jstt_dates:
+                try:
+                    parsed_dates = sorted(datetime.strptime(d, '%Y-%m-%d').date() for d in found_jstt_dates)
+                    default_jstt_range = (min(parsed_dates[0], today_ist), min(parsed_dates[-1], today_ist))
+                except ValueError:
+                    today_monday = today_ist - timedelta(days=today_ist.weekday())
+                    default_jstt_range = (today_monday - timedelta(days=7), today_monday - timedelta(days=3))
+            else:
+                today_monday = today_ist - timedelta(days=today_ist.weekday())
+                default_jstt_range = (today_monday - timedelta(days=7), today_monday - timedelta(days=3))
+            st.session_state["jstt_nse_date_range_picker"] = default_jstt_range
 
+        jstt_picked_dates = st.date_input(
+            "Select Date or Week Range (NSE)",
+            max_value=today_ist,
+            key="jstt_nse_date_range_picker"
+        )
+        if st.button("📥 Fetch JSTT Range from NSE", key="fetch_jstt_nse_btn", use_container_width=True):
+            if isinstance(jstt_picked_dates, (list, tuple)):
+                start_d = jstt_picked_dates[0]
+                end_d = jstt_picked_dates[1] if len(jstt_picked_dates) > 1 else jstt_picked_dates[0]
+            else:
+                start_d = end_d = jstt_picked_dates
+
+            with st.spinner(f"Fetching JSTT Bhavcopy ({start_d} to {end_d})..."):
+                csv_bytes, csv_name, err_msg = fetch_nse_bhavcopy_range(start_d, end_d)
+            if csv_bytes:
+                with open(FILES['JSTT_H'], 'wb') as f:
+                    f.write(csv_bytes)
+                save_meta('JSTT_H', csv_name)
+                st.success(f"JSTT updated: {csv_name}")
+                st.rerun()
+            else:
+                st.error(err_msg)
+
+        _render_manual_upload(
+            'JSTT_H',
+            "Upload JSTT Bhavcopy (Multiple CSVs or ZIP)",
+            'wh_sel',
+            "JSTT file",
+            accept_multiple=True
+        )
+
+        meta = load_meta()
         if 'JSTT_H' in meta and os.path.exists(FILES['JSTT_H']):
             st.caption(f"📅 Data Date: {meta['JSTT_H']}")
 
@@ -1491,37 +2227,68 @@ if not nse_json_df.empty:
     run_every = refresh_interval if auto_refresh else None
     strike_file = FILES.get('Strike_Selection') if os.path.exists(FILES.get('Strike_Selection', '')) else None
     
-    use_custom_prev = st.session_state.get("use_prev_bhav_check", False)
+    use_custom_prev = st.session_state.get("use_prev_bhav_check", bool(load_meta().get("USE_PREV_BHAV", False)))
     if use_custom_prev:
         prev_file_path = FILES.get('Prev_Bhavcopy') if os.path.exists(FILES.get('Prev_Bhavcopy', '')) else None
     else:
         prev_file_path = strike_file
 
     if os.path.exists(FILES['JSTT_H']):
-        @st.fragment(run_every=run_every)
-        def show_JSTT_H():
-            df_wh, target_exp, all_exps = process_bhavcopy(
-                FILES['JSTT_H'], 
-                nse_json_df, 
-                target_expiry_index=target_expiry_idx, 
-                strike_bhav_file=strike_file,
-                prev_bhav_file=prev_file_path
+        df_wh, target_exp, all_exps = process_bhavcopy(
+            FILES['JSTT_H'],
+            nse_json_df,
+            target_expiry_index=target_expiry_idx,
+            strike_bhav_file=strike_file,
+            prev_bhav_file=prev_file_path
+        )
+
+        # Render Header and Filter Sidebar OUTSIDE the auto-refresh fragment
+        if api_provider == "Upstox" or access_token:
+            render_header(target_exp, provider=api_provider, is_live=bool(access_token))
+            render_filter_sidebar()
+
+            data_context_key = (
+                target_expiry_idx,
+                strike_file,
+                prev_file_path,
+                os.path.getmtime(FILES['JSTT_H']),
+                api_provider,
+                access_token,
             )
-            
-            # Render Header only if authenticated OR Upstox
-            if api_provider == "Upstox" or access_token:
-                render_header(target_exp)
-                display_option_chain(df_wh, access_token, api_provider=api_provider, client_id=client_id, ws_creds=ws_creds)
-            else:
-                render_header(target_exp)
-                st.info("🔐 Please enter your Definedge API Token & Secret and complete OTP login in the sidebar.")
-        show_JSTT_H()
+            if st.session_state.get('_data_context_key') != data_context_key:
+                st.session_state['_data_context_key'] = data_context_key
+                st.session_state['_need_ltp_fetch'] = True
+            if st.session_state.pop('force_refresh_ltp', False):
+                st.session_state['_need_ltp_fetch'] = True
+            st.session_state['_outer_ran'] = True
+
+            @st.fragment(run_every=run_every)
+            def show_JSTT_H():
+                outer_ran = st.session_state.pop('_outer_ran', False)
+                need_fetch = st.session_state.pop('_need_ltp_fetch', False)
+                # Fetch live LTP on initial load, explicit refresh, data context change, or auto-refresh tick —
+                # skip live API fetch when only manual filter controls changed.
+                should_fetch_live = need_fetch or (not outer_ran)
+                display_option_chain(
+                    df_wh,
+                    access_token,
+                    api_provider=api_provider,
+                    client_id=client_id,
+                    ws_creds=ws_creds,
+                    filters=st.session_state.get("saved_filters", dict(DEFAULT_FILTERS)),
+                    fetch_live=should_fetch_live,
+                )
+
+            show_JSTT_H()
+        else:
+            render_header(target_exp, provider=api_provider, is_live=False)
+            st.info("🔐 Please enter your Definedge API Token & Secret and complete OTP login in the sidebar.")
     else:
         # Avoid rendering header twice if blocked by auth
         if api_provider == "Upstox" or access_token:
-            render_header()
-        st.warning("JSTT Bhavcopy file not found. Please upload 'JSTT Bhavcopy' (CSV/ZIP) in the sidebar.")
+            render_header(provider=api_provider, is_live=bool(access_token))
+        st.warning("Bhavcopy file not found. Fetch or upload '3. JSTT Bhavcopy' in the sidebar.")
 else:
     if api_provider == "Upstox" or access_token:
-        render_header()
+        render_header(provider=api_provider, is_live=bool(access_token))
     st.error("Critical Error: NSE.json could not be loaded.")
