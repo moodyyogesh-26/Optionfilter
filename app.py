@@ -1289,7 +1289,7 @@ DEFAULT_FILTERS = {
     "min_pct": "",
     "max_pct": "",
     "min_strike": "1000",
-    "max_lot": "",
+    "max_lot": "300",
     "inside": "All",
     "sort_by": "%P",
     "color": "On",
