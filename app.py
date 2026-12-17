@@ -130,13 +130,19 @@ def inject_theme_css(theme_mode):
         z-index: 99 !important;
     }}
     h3 {{ font-size: 1.02rem !important; }}
-    div[data-testid="stButton"] > button {{
+    div[data-testid="stButton"] > button,
+    div[data-testid="stDownloadButton"] > button {{
         border-radius: 8px !important;
         font-weight: 600 !important;
     }}
     div[data-testid="stDataFrame"] {{
         font-weight: 600 !important;
         border-radius: 10px;
+    }}
+    /* Hide Streamlit's built-in dataframe Download as CSV icon (replaced by CE/PE timestamped download buttons) */
+    div[data-testid="stElementToolbarButton"]:has(button[aria-label="Download as CSV"]),
+    button[aria-label="Download as CSV"] {{
+        display: none !important;
     }}
 
     /* Docked Right Filter Sidebar (Mirrors Streamlit's left sidebar) */
@@ -361,14 +367,47 @@ def inject_theme_css(theme_mode):
         font-weight: 500;
     }}
 
-    /* Side Header Badges */
+    /* Side Header Badges + Aligned CSV Button Row */
+    .st-key-side_hdr_row_ce,
+    .st-key-side_hdr_row_pe {{
+        display: flex !important;
+        align-items: center !important;
+        margin-bottom: 8px !important;
+    }}
+    .st-key-side_hdr_row_ce [data-testid="stElementContainer"],
+    .st-key-side_hdr_row_pe [data-testid="stElementContainer"],
+    .st-key-side_hdr_row_ce [data-testid="stMarkdownContainer"],
+    .st-key-side_hdr_row_pe [data-testid="stMarkdownContainer"] {{
+        margin: 0 !important;
+        padding: 0 !important;
+        display: flex !important;
+        align-items: center !important;
+    }}
+    .st-key-side_hdr_row_ce div[data-testid="stDownloadButton"],
+    .st-key-side_hdr_row_pe div[data-testid="stDownloadButton"] {{
+        margin: 0 !important;
+        display: flex !important;
+        align-items: center !important;
+    }}
+    .st-key-side_hdr_row_ce div[data-testid="stDownloadButton"] > button,
+    .st-key-side_hdr_row_pe div[data-testid="stDownloadButton"] > button {{
+        height: 42px !important;
+        min-height: 42px !important;
+        padding: 0 14px !important;
+        margin: 0 !important;
+        white-space: nowrap !important;
+    }}
     .of-side-header {{
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 8px 12px;
+        width: 100%;
+        height: 42px;
+        min-height: 42px;
+        box-sizing: border-box;
+        padding: 0 12px;
         border-radius: 10px;
-        margin-bottom: 8px;
+        margin: 0;
         border: 1px solid {t['border']};
         background: {t['surface']};
     }}
@@ -1289,7 +1328,7 @@ DEFAULT_FILTERS = {
     "min_pct": "",
     "max_pct": "",
     "min_strike": "1000",
-    "max_lot": "",
+    "max_lot": "300",
     "inside": "All",
     "sort_by": "%P",
     "color": "On",
@@ -1298,6 +1337,31 @@ DEFAULT_FILTERS = {
     "chk_tp": True,
     "chk_broker": True,
 }
+
+def _render_side_section(title_html, opt_type, count_cls, df_side, display_cols, color_hcl_fn, color_p_fn, format_dict, theme):
+    """Render a CE or PE header card with timestamped CSV download button and option table."""
+    dl_timestamp = get_ist_now().strftime('%Y-%m-%d_%H-%M-%S')
+    file_name = f"{opt_type}_{dl_timestamp}.csv"
+    csv_bytes = df_side[display_cols].to_csv(index=True).encode('utf-8') if not df_side.empty else b""
+
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"side_hdr_row_{opt_type.lower()}"):
+        st.markdown(
+            f'<div class="of-side-header">'
+            f'<span class="of-side-title">{title_html}</span>'
+            f'<span class="{count_cls}">{len(df_side)} contracts</span></div>',
+            unsafe_allow_html=True,
+            width="stretch",
+        )
+        st.download_button(
+            "📥 CSV",
+            data=csv_bytes,
+            file_name=file_name,
+            mime="text/csv",
+            key=f"download_{opt_type.lower()}_csv_btn",
+            disabled=df_side.empty,
+            help=f"Download as {file_name}",
+        )
+    _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, format_dict, theme)
 
 def _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, format_dict, theme):
     """Render a styled CE or PE option chain table with dynamic row height."""
@@ -1804,36 +1868,28 @@ def display_option_chain(df, access_token, api_provider="Definedge", client_id="
         if layout_view == "↔️ Split":
             col1, col2 = st.columns(2)
             with col1:
-                st.markdown(
-                    f'<div class="of-side-header"><span class="of-side-title">📈 Calls (CE)</span>'
-                    f'<span class="of-count-ce">{len(calls_df)} contracts</span></div>',
-                    unsafe_allow_html=True,
+                _render_side_section(
+                    "📈 Calls (CE)", "CE", "of-count-ce",
+                    calls_df, display_cols, color_hcl_percent, color_p_percent, format_dict, THEME,
                 )
-                _render_option_table(calls_df, display_cols, color_hcl_percent, color_p_percent, format_dict, THEME)
 
             with col2:
-                st.markdown(
-                    f'<div class="of-side-header"><span class="of-side-title">📉 Puts (PE)</span>'
-                    f'<span class="of-count-pe">{len(puts_df)} contracts</span></div>',
-                    unsafe_allow_html=True,
+                _render_side_section(
+                    "📉 Puts (PE)", "PE", "of-count-pe",
+                    puts_df, display_cols, color_hcl_percent, color_p_percent, format_dict, THEME,
                 )
-                _render_option_table(puts_df, display_cols, color_hcl_percent, color_p_percent, format_dict, THEME)
 
         elif layout_view == "📈 CE Max":
-            st.markdown(
-                f'<div class="of-side-header"><span class="of-side-title">📈 Calls (CE)</span>'
-                f'<span class="of-count-ce">{len(calls_df)} contracts</span></div>',
-                unsafe_allow_html=True,
+            _render_side_section(
+                "📈 Calls (CE)", "CE", "of-count-ce",
+                calls_df, display_cols, color_hcl_percent, color_p_percent, format_dict, THEME,
             )
-            _render_option_table(calls_df, display_cols, color_hcl_percent, color_p_percent, format_dict, THEME)
 
         elif layout_view == "📉 PE Max":
-            st.markdown(
-                f'<div class="of-side-header"><span class="of-side-title">📉 Puts (PE)</span>'
-                f'<span class="of-count-pe">{len(puts_df)} contracts</span></div>',
-                unsafe_allow_html=True,
+            _render_side_section(
+                "📉 Puts (PE)", "PE", "of-count-pe",
+                puts_df, display_cols, color_hcl_percent, color_p_percent, format_dict, THEME,
             )
-            _render_option_table(puts_df, display_cols, color_hcl_percent, color_p_percent, format_dict, THEME)
 
 # Secret Handling (Client View Mode vs Sidebar Admin Mode)
 def has_secret(key):
