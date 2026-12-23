@@ -65,6 +65,11 @@ THEMES = {
         "pe_text": "#b91c1c",
         "pe_accent": "#dc2626",
         "pe_grad": "linear-gradient(90deg, rgba(239, 68, 68, 0.14) 0%, rgba(239, 68, 68, 0.04) 48%, #ffffff 100%)",
+        "spot_bg": "#eff6ff",
+        "spot_border": "#93c5fd",
+        "spot_text": "#1d4ed8",
+        "spot_accent": "#2563eb",
+        "spot_grad": "linear-gradient(90deg, rgba(37, 99, 235, 0.14) 0%, rgba(37, 99, 235, 0.04) 48%, #ffffff 100%)",
         "kpi_green": "#059669",
         "kpi_blue": "#0284c7",
     },
@@ -102,6 +107,11 @@ THEMES = {
         "pe_text": "#fca5a5",
         "pe_accent": "#ef4444",
         "pe_grad": "linear-gradient(90deg, rgba(239, 68, 68, 0.22) 0%, rgba(239, 68, 68, 0.06) 48%, #111827 100%)",
+        "spot_bg": "#172554",
+        "spot_border": "#2563eb",
+        "spot_text": "#93c5fd",
+        "spot_accent": "#3b82f6",
+        "spot_grad": "linear-gradient(90deg, rgba(59, 130, 246, 0.22) 0%, rgba(59, 130, 246, 0.06) 48%, #111827 100%)",
         "kpi_green": "#34d399",
         "kpi_blue": "#38bdf8",
     },
@@ -320,13 +330,71 @@ def inject_theme_css(theme_mode):
         100% {{ box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }}
     }}
 
-    /* Active filter summary chips */
+    /* Segment Underline Tabs + Active Filter Summary Chips */
+    .st-key-active_segment_ctrl {{
+        width: 100% !important;
+        margin-top: -0.25rem !important;
+        margin-bottom: -0.4rem !important;
+    }}
+    .st-key-active_segment_ctrl [data-testid="stRadio"],
+    .st-key-active_segment_ctrl [data-testid="stRadio"] > div {{
+        width: 100% !important;
+    }}
+    .st-key-active_segment_ctrl [data-testid="stWidgetLabel"] {{
+        display: none !important;
+    }}
+    .st-key-active_segment_ctrl div[role="radiogroup"] {{
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        gap: 1.5rem !important;
+        width: 100% !important;
+        border-bottom: 1px solid {t['border']} !important;
+        padding: 0 !important;
+        margin: 0 !important;
+    }}
+    .st-key-active_segment_ctrl label[data-testid="stRadioOption"] {{
+        background: transparent !important;
+        border: none !important;
+        border-bottom: 2px solid transparent !important;
+        border-radius: 0 !important;
+        padding: 0.42rem 0.15rem !important;
+        margin: 0 0 -1px 0 !important;
+        cursor: pointer !important;
+        color: {t['muted']} !important;
+        transition: color 0.15s ease, border-color 0.15s ease !important;
+    }}
+    .st-key-active_segment_ctrl label[data-testid="stRadioOption"] > div > div:first-child {{
+        display: none !important;
+    }}
+    .st-key-active_segment_ctrl label[data-testid="stRadioOption"]:hover {{
+        color: {t['text']} !important;
+    }}
+    .st-key-active_segment_ctrl label[data-testid="stRadioOption"][data-selected="true"] {{
+        color: #ff4b4b !important;
+        border-bottom: 2px solid #ff4b4b !important;
+    }}
+    .st-key-active_segment_ctrl label[data-testid="stRadioOption"] p {{
+        font-size: 0.94rem !important;
+        font-weight: 600 !important;
+        margin: 0 !important;
+        color: inherit !important;
+    }}
+    [data-testid="stElementContainer"]:has(.st-key-right_filter_sidebar),
+    [data-testid="stElementContainer"]:has(#of-filter-toggle-cb) {{
+        height: 0 !important;
+        min-height: 0 !important;
+        margin: -1rem 0 0 0 !important;
+        padding: 0 !important;
+        overflow: visible !important;
+    }}
     .of-active-bar {{
         display: flex;
         align-items: center;
         flex-wrap: wrap;
         gap: 6px;
-        min-height: 36px;
+        min-height: 30px;
     }}
     .of-chip {{
         display: inline-flex;
@@ -377,7 +445,8 @@ def inject_theme_css(theme_mode):
 
     /* Side Header Badges + Aligned CSV Button Row */
     .st-key-side_hdr_row_ce,
-    .st-key-side_hdr_row_pe {{
+    .st-key-side_hdr_row_pe,
+    .st-key-side_hdr_row_spot {{
         display: flex !important;
         flex-wrap: nowrap !important;
         align-items: center !important;
@@ -392,7 +461,8 @@ def inject_theme_css(theme_mode):
         margin-top: 2px !important;
     }}
     .st-key-side_hdr_row_ce > [data-testid="stElementContainer"]:first-child,
-    .st-key-side_hdr_row_pe > [data-testid="stElementContainer"]:first-child {{
+    .st-key-side_hdr_row_pe > [data-testid="stElementContainer"]:first-child,
+    .st-key-side_hdr_row_spot > [data-testid="stElementContainer"]:first-child {{
         flex: 1 1 0% !important;
         width: auto !important;
         min-width: 0 !important;
@@ -400,24 +470,30 @@ def inject_theme_css(theme_mode):
     }}
     .st-key-side_hdr_row_ce [data-testid="stMarkdown"],
     .st-key-side_hdr_row_pe [data-testid="stMarkdown"],
+    .st-key-side_hdr_row_spot [data-testid="stMarkdown"],
     .st-key-side_hdr_row_ce [data-testid="stMarkdown"] > div,
     .st-key-side_hdr_row_pe [data-testid="stMarkdown"] > div,
+    .st-key-side_hdr_row_spot [data-testid="stMarkdown"] > div,
     .st-key-side_hdr_row_ce [data-testid="stMarkdownContainer"],
-    .st-key-side_hdr_row_pe [data-testid="stMarkdownContainer"] {{
+    .st-key-side_hdr_row_pe [data-testid="stMarkdownContainer"],
+    .st-key-side_hdr_row_spot [data-testid="stMarkdownContainer"] {{
         width: 100% !important;
         margin: 0 !important;
         padding: 0 !important;
     }}
     .st-key-side_hdr_row_ce > [data-testid="stElementContainer"]:last-child,
     .st-key-side_hdr_row_pe > [data-testid="stElementContainer"]:last-child,
+    .st-key-side_hdr_row_spot > [data-testid="stElementContainer"]:last-child,
     .st-key-side_hdr_row_ce div[data-testid="stDownloadButton"],
-    .st-key-side_hdr_row_pe div[data-testid="stDownloadButton"] {{
+    .st-key-side_hdr_row_pe div[data-testid="stDownloadButton"],
+    .st-key-side_hdr_row_spot div[data-testid="stDownloadButton"] {{
         flex: 0 0 auto !important;
         width: auto !important;
         margin: 0 !important;
     }}
     .st-key-side_hdr_row_ce div[data-testid="stDownloadButton"] button:not([hidden]),
-    .st-key-side_hdr_row_pe div[data-testid="stDownloadButton"] button:not([hidden]) {{
+    .st-key-side_hdr_row_pe div[data-testid="stDownloadButton"] button:not([hidden]),
+    .st-key-side_hdr_row_spot div[data-testid="stDownloadButton"] button:not([hidden]) {{
         height: 44px !important;
         min-height: 44px !important;
         padding: 0 14px !important;
@@ -447,6 +523,10 @@ def inject_theme_css(theme_mode):
         background: {t['pe_grad']};
         border-left: 4px solid {t['pe_accent']};
     }}
+    .of-side-header-spot {{
+        background: {t['spot_grad']};
+        border-left: 4px solid {t['spot_accent']};
+    }}
     .of-side-title {{
         display: inline-flex;
         align-items: center;
@@ -473,6 +553,15 @@ def inject_theme_css(theme_mode):
         font-size: 0.78rem;
         font-weight: 700;
     }}
+    .of-count-spot {{
+        background: {t['spot_bg']};
+        color: {t['spot_text']};
+        border: 1px solid {t['spot_border']};
+        padding: 3px 11px;
+        border-radius: 999px;
+        font-size: 0.78rem;
+        font-weight: 700;
+    }}
 </style>
 """, unsafe_allow_html=True)
 
@@ -490,8 +579,10 @@ META_FILE = os.path.join(DATA_DIR, 'meta.json')
 LTP_CACHE_FILE = os.path.join(DATA_DIR, 'ltp_cache.json')
 REF_HIGH_CACHE_FILE = os.path.join(DATA_DIR, 'ref_high_cache.json')
 BHAV_CACHE_DIR = os.path.join(DATA_DIR, 'bhav_cache')
+BHAV_CM_CACHE_DIR = os.path.join(DATA_DIR, 'bhav_cache_cm')
 
 NSE_BHAV_URL_TEMPLATE = "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{date_str}_F_0000.csv.zip"
+NSE_CM_BHAV_URL_TEMPLATE = "https://nsearchives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_{date_str}_F_0000.csv.zip"
 NSE_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     "Accept-Language": "en-US,en;q=0.9",
@@ -502,10 +593,13 @@ NSE_HEADERS = {
 FILES = {
     'Ref_Bhavcopy': os.path.join(DATA_DIR, 'ref_bhavcopy.csv'),
     'Strike_Selection': os.path.join(DATA_DIR, 'strike_selection.csv'),
-    'Prev_Bhavcopy': os.path.join(DATA_DIR, 'prev_bhavcopy.csv')
+    'Prev_Bhavcopy': os.path.join(DATA_DIR, 'prev_bhavcopy.csv'),
+    'CM_Daily_Bhavcopy': os.path.join(DATA_DIR, 'cm_daily_bhavcopy.csv'),
+    'CM_Bhavcopy': os.path.join(DATA_DIR, 'cm_bhavcopy.csv'),
+    'CM_Prev_Bhavcopy': os.path.join(DATA_DIR, 'cm_prev_bhavcopy.csv'),
 }
 
-def render_header(target_exp=None, provider=None, is_live=False):
+def render_header(target_exp=None, provider=None, is_live=False, active_segment="Options"):
     """Renders the top header bar with brand, live feed badge, timestamp, and expiry pill."""
     now_str = get_ist_now().strftime('%H:%M:%S')
     if provider:
@@ -524,13 +618,18 @@ def render_header(target_exp=None, provider=None, is_live=False):
 
     time_pill = f'<span class="of-pill">🕒 {now_str} IST</span>'
 
-    expiry_html = ''
-    if target_exp:
+    subtitle = (
+        "NSE F&amp;O Stocks · Spot Breakout &amp; Momentum Screener"
+        if active_segment == "Spot"
+        else "NSE F&amp;O ATM Breakout &amp; Momentum Screener"
+    )
+    context_pill_html = ''
+    if target_exp is not None:
         exp_date = pd.to_datetime(target_exp).date()
         today = get_ist_now().date()
         days_left = max(0, (exp_date - today).days)
         exp_str = target_exp.strftime('%d-%b-%Y') if hasattr(target_exp, 'strftime') else str(target_exp)
-        expiry_html = (
+        context_pill_html = (
             f'<span class="of-pill of-pill-expiry">'
             f'<span class="of-dte-chip">{days_left} DTE</span>'
             f'📅 {exp_str}</span>'
@@ -541,13 +640,13 @@ def render_header(target_exp=None, provider=None, is_live=False):
     <div class="of-brand">
         <div>
             <div class="of-title">Option Filter</div>
-            <div class="of-subtitle">NSE F&amp;O ATM Breakout &amp; Momentum Screener</div>
+            <div class="of-subtitle">{subtitle}</div>
         </div>
     </div>
     <div class="of-badges">
         {feed_pill}
         {time_pill}
-        {expiry_html}
+        {context_pill_html}
     </div>
 </div>
 """, unsafe_allow_html=True)
@@ -745,13 +844,13 @@ def _extract_single_csv_from_zip_bytes(zip_bytes):
         with z.open(csv_files[0]) as f:
             return f.read()
 
-def fetch_nse_bhavcopy_for_date(target_date, session=None):
-    """Fetch a single trading day's NSE UDiFF F&O Bhavcopy CSV bytes (with local cache)."""
+def fetch_nse_bhavcopy_for_date(target_date, session=None, url_template=NSE_BHAV_URL_TEMPLATE, cache_dir=BHAV_CACHE_DIR):
+    """Fetch a single trading day's NSE UDiFF Bhavcopy CSV bytes (with local cache)."""
     if isinstance(target_date, datetime):
         target_date = target_date.date()
 
     date_iso = target_date.strftime('%Y-%m-%d')
-    cache_path = os.path.join(BHAV_CACHE_DIR, f"{date_iso}.csv")
+    cache_path = os.path.join(cache_dir, f"{date_iso}.csv")
     if os.path.exists(cache_path) and os.path.getsize(cache_path) > 0:
         with open(cache_path, 'rb') as f:
             return f.read(), date_iso
@@ -759,7 +858,7 @@ def fetch_nse_bhavcopy_for_date(target_date, session=None):
     if target_date.weekday() >= 5:
         return None, None
 
-    url = NSE_BHAV_URL_TEMPLATE.format(date_str=target_date.strftime('%Y%m%d'))
+    url = url_template.format(date_str=target_date.strftime('%Y%m%d'))
     client = session or requests
     try:
         resp = client.get(url, headers=NSE_HEADERS, timeout=20)
@@ -768,26 +867,28 @@ def fetch_nse_bhavcopy_for_date(target_date, session=None):
         csv_bytes = _extract_single_csv_from_zip_bytes(resp.content)
         if not csv_bytes:
             return None, None
-        os.makedirs(BHAV_CACHE_DIR, exist_ok=True)
+        os.makedirs(cache_dir, exist_ok=True)
         with open(cache_path, 'wb') as f:
             f.write(csv_bytes)
         return csv_bytes, date_iso
     except Exception:
         return None, None
 
-def find_latest_nse_bhavcopy(start_date, max_lookback_days=14, session=None):
-    """Walk backwards from start_date to find the latest available NSE F&O Bhavcopy."""
+def find_latest_nse_bhavcopy(start_date, max_lookback_days=14, session=None, url_template=NSE_BHAV_URL_TEMPLATE, cache_dir=BHAV_CACHE_DIR):
+    """Walk backwards from start_date to find the latest available NSE Bhavcopy."""
     for offset in range(max_lookback_days):
         candidate = start_date - timedelta(days=offset)
         if candidate.weekday() >= 5:
             continue
-        csv_bytes, date_iso = fetch_nse_bhavcopy_for_date(candidate, session=session)
+        csv_bytes, date_iso = fetch_nse_bhavcopy_for_date(
+            candidate, session=session, url_template=url_template, cache_dir=cache_dir
+        )
         if csv_bytes:
             return candidate, csv_bytes, date_iso
     return None, None, None
 
-def fetch_nse_bhavcopy_range(start_date, end_date, session=None):
-    """Fetch and combine NSE UDiFF F&O Bhavcopies across an inclusive date range."""
+def fetch_nse_bhavcopy_range(start_date, end_date, session=None, url_template=NSE_BHAV_URL_TEMPLATE, cache_dir=BHAV_CACHE_DIR):
+    """Fetch and combine NSE UDiFF Bhavcopies across an inclusive date range."""
     if start_date > end_date:
         start_date, end_date = end_date, start_date
 
@@ -804,7 +905,9 @@ def fetch_nse_bhavcopy_range(start_date, end_date, session=None):
     try:
         for offset in range(span_days + 1):
             d = start_date + timedelta(days=offset)
-            csv_bytes, date_iso = fetch_nse_bhavcopy_for_date(d, session=sess)
+            csv_bytes, date_iso = fetch_nse_bhavcopy_for_date(
+                d, session=sess, url_template=url_template, cache_dir=cache_dir
+            )
             if csv_bytes:
                 collected.append((date_iso, csv_bytes))
     finally:
@@ -820,7 +923,7 @@ def fetch_nse_bhavcopy_range(start_date, end_date, session=None):
     date_display = f"{', '.join(dates)} ({len(dates)} days)" if len(dates) > 1 else dates[0]
     return combined_df.to_csv(index=False).encode('utf-8'), date_display, None
 
-def fetch_single_nse_bhavcopy(target_date, session=None):
+def fetch_single_nse_bhavcopy(target_date, session=None, url_template=NSE_BHAV_URL_TEMPLATE, cache_dir=BHAV_CACHE_DIR):
     """Fetch NSE Bhavcopy for target_date, falling back to latest prior trading day if holiday/weekend."""
     own_session = session is None
     sess = session or requests.Session()
@@ -828,7 +931,9 @@ def fetch_single_nse_bhavcopy(target_date, session=None):
         sess.headers.update(NSE_HEADERS)
 
     try:
-        found_date, csv_bytes, date_iso = find_latest_nse_bhavcopy(target_date, session=sess)
+        found_date, csv_bytes, date_iso = find_latest_nse_bhavcopy(
+            target_date, session=sess, url_template=url_template, cache_dir=cache_dir
+        )
         return found_date, csv_bytes, date_iso
     finally:
         if own_session:
@@ -965,19 +1070,55 @@ def ensure_fresh_nse_json():
             st.error(f"Error downloading NSE.json: {e}")
 
 @st.cache_data
-def load_nse_json():
+def _load_nse_raw():
     if os.path.exists(NSE_JSON_PATH):
         try:
-            df = pd.read_json(NSE_JSON_PATH)
-            if 'segment' in df.columns:
-                df = df[df['segment'] == 'NSE_FO']
-            df['expiry_dt'] = pd.to_datetime(df['expiry'], unit='ms').dt.normalize()
-            return df
+            return pd.read_json(NSE_JSON_PATH)
         except Exception as e:
             st.error(f"Error loading NSE.json: {e}")
             return pd.DataFrame()
     else:
         st.error(f"NSE.json not found at {NSE_JSON_PATH}")
+        return pd.DataFrame()
+
+@st.cache_data
+def load_nse_json():
+    df = _load_nse_raw()
+    if df.empty:
+        return df
+    try:
+        if 'segment' in df.columns:
+            df = df[df['segment'] == 'NSE_FO'].copy()
+        else:
+            df = df.copy()
+        df['expiry_dt'] = pd.to_datetime(df['expiry'], unit='ms').dt.normalize()
+        return df
+    except Exception as e:
+        st.error(f"Error parsing NSE_FO in NSE.json: {e}")
+        return pd.DataFrame()
+
+@st.cache_data
+def load_nse_eq_json():
+    df = _load_nse_raw()
+    if df.empty:
+        return df
+    try:
+        if 'segment' in df.columns:
+            df = df[df['segment'] == 'NSE_EQ'].copy()
+        else:
+            df = df.copy()
+        if 'instrument_type' in df.columns:
+            df = df[df['instrument_type'] == 'EQ'].copy()
+        if 'exchange_token' in df.columns:
+            df['exchange_token'] = (
+                pd.to_numeric(df['exchange_token'], errors='coerce')
+                .fillna(0)
+                .astype(int)
+                .astype(str)
+            )
+        return df
+    except Exception as e:
+        st.error(f"Error parsing NSE_EQ in NSE.json: {e}")
         return pd.DataFrame()
 
 def process_bhavcopy(bhav_file, df_json, target_expiry_index=0, strike_bhav_file=None, prev_bhav_file=None):
@@ -1162,7 +1303,95 @@ def process_bhavcopy(bhav_file, df_json, target_expiry_index=0, strike_bhav_file
         st.error(f"Error processing Bhavcopy: {e}")
         return pd.DataFrame(), None, []
 
-def fetch_ltp_definedge_ws(instrument_keys, ws_creds):
+def process_cm_bhavcopy(cm_bhav_file, df_fo_json, df_eq_json, prev_cm_file=None):
+    """Aggregate NSE CM Reference Bhavcopy for H/C/L and merge Previous Day CM Bhavcopy for %P."""
+    try:
+        df_cm = pd.read_csv(cm_bhav_file)
+        required_cols = ['TckrSymb', 'SctySrs', 'ClsPric', 'HghPric', 'LwPric', 'LastPric', 'PrvsClsgPric']
+        if not all(col in df_cm.columns for col in required_cols):
+            st.error(f"CM Bhavcopy missing required columns: {required_cols}")
+            return pd.DataFrame()
+
+        if df_fo_json.empty or df_eq_json.empty:
+            return pd.DataFrame()
+
+        fo_symbols = set(df_fo_json['underlying_symbol'].dropna().astype(str).str.strip().unique())
+        eq_cm = df_cm[df_cm['SctySrs'].astype(str).str.strip() == 'EQ'].copy()
+        eq_cm['TckrSymb'] = eq_cm['TckrSymb'].astype(str).str.strip()
+        eq_cm = eq_cm[eq_cm['TckrSymb'].isin(fo_symbols)].copy()
+        if eq_cm.empty:
+            st.warning("No matching F&O EQ stocks found in CM Bhavcopy.")
+            return pd.DataFrame()
+
+        if 'TradDt' in eq_cm.columns:
+            eq_cm['_sort_dt'] = pd.to_datetime(eq_cm['TradDt'], errors='coerce')
+            eq_cm = eq_cm.sort_values('_sort_dt')
+
+        agg_spec = {
+            'HghPric': 'max',
+            'LwPric': 'min',
+            'ClsPric': 'last',
+            'LastPric': 'last',
+            'PrvsClsgPric': 'last',
+        }
+        if 'ISIN' in eq_cm.columns:
+            agg_spec['ISIN'] = 'last'
+
+        spot_agg = eq_cm.groupby('TckrSymb', as_index=False).agg(agg_spec)
+
+        eq_master = df_eq_json[['trading_symbol', 'instrument_key', 'exchange_token']].drop_duplicates(subset=['trading_symbol'])
+        result = pd.merge(
+            spot_agg,
+            eq_master,
+            left_on='TckrSymb',
+            right_on='trading_symbol',
+            how='inner',
+        )
+        if result.empty:
+            st.error("Data mismatch: Could not map CM Bhavcopy stocks to NSE_EQ in NSE.json.")
+            return pd.DataFrame()
+
+        final_df = result[[
+            'TckrSymb', 'ClsPric', 'HghPric', 'LwPric', 'LastPric', 'PrvsClsgPric',
+            'instrument_key', 'exchange_token'
+        ]].copy()
+        final_df = final_df.rename(columns={
+            'TckrSymb': 'Symbol',
+            'HghPric': 'HighPrice',
+            'LwPric': 'LowPrice',
+            'LastPric': 'LastPrice',
+            'PrvsClsgPric': 'PrevClose',
+        })
+
+        # Override PrevClose with dedicated Previous Day CM Bhavcopy ClsPric for %P when provided
+        if prev_cm_file and os.path.exists(prev_cm_file):
+            try:
+                df_cm_prev = pd.read_csv(prev_cm_file)
+                if all(c in df_cm_prev.columns for c in ['TckrSymb', 'SctySrs', 'ClsPric']):
+                    eq_prev = df_cm_prev[df_cm_prev['SctySrs'].astype(str).str.strip() == 'EQ'].copy()
+                    eq_prev['TckrSymb'] = eq_prev['TckrSymb'].astype(str).str.strip()
+                    if 'TradDt' in eq_prev.columns:
+                        eq_prev['_sort_dt'] = pd.to_datetime(eq_prev['TradDt'], errors='coerce')
+                        eq_prev = eq_prev.sort_values('_sort_dt')
+                    eq_prev = eq_prev.groupby('TckrSymb', as_index=False)['ClsPric'].last()
+                    eq_prev = eq_prev.rename(columns={'ClsPric': '_PrevDayClose'})
+                    final_df = pd.merge(final_df, eq_prev, left_on='Symbol', right_on='TckrSymb', how='left')
+                    final_df['PrevClose'] = final_df['_PrevDayClose'].fillna(final_df['PrevClose'])
+                    final_df = final_df.drop(columns=['TckrSymb', '_PrevDayClose'])
+            except Exception:
+                pass
+
+        final_df['PrevClose'] = pd.to_numeric(final_df['PrevClose'], errors='coerce').fillna(0.0)
+        final_df['definedge_key'] = 'NSE|' + final_df['exchange_token'].astype(str)
+        final_df['Tradingview Scrip'] = 'NSE:' + final_df['Symbol'] + ','
+        final_df['Trade Point Scrip'] = final_df['Symbol'] + '-EQ'
+        final_df['Broker Scrip'] = final_df['Symbol'] + ' EQ'
+        return final_df
+    except Exception as e:
+        st.error(f"Error processing CM Bhavcopy: {e}")
+        return pd.DataFrame()
+
+def fetch_ltp_definedge_ws(instrument_keys, ws_creds, key_map=None):
     """Fetch initial LTP snapshot for Definedge instruments in one WebSocket session."""
     if not ws_creds:
         return {}, set()
@@ -1179,12 +1408,14 @@ def fetch_ltp_definedge_ws(instrument_keys, ws_creds):
 
     ws_to_orig = {}
     for k in instrument_keys:
-        if "|" in k:
-            exch_str, token_str = k.split("|", 1)
-            exch = "NFO" if exch_str == "NSE_FO" else "NSE"
+        mapped = key_map.get(k) if key_map else None
+        target = mapped or k
+        if "|" in target:
+            exch_str, token_str = target.split("|", 1)
+            exch = "NFO" if exch_str == "NSE_FO" else ("NSE" if exch_str.startswith("NSE") else exch_str)
         else:
             exch = "NSE"
-            token_str = k
+            token_str = target
         ws_to_orig[f"{exch}|{token_str}"] = k
 
     results = {}
@@ -1244,7 +1475,7 @@ def fetch_ltp_definedge_ws(instrument_keys, ws_creds):
 
     return results, acked
 
-def fetch_ltp(instrument_keys, access_token, provider="Upstox", client_id="", ws_creds=None):
+def fetch_ltp(instrument_keys, access_token, provider="Upstox", client_id="", ws_creds=None, key_map=None):
     if not access_token or not instrument_keys:
         return {}
     
@@ -1279,7 +1510,7 @@ def fetch_ltp(instrument_keys, access_token, provider="Upstox", client_id="", ws
                 pass
                 
     elif provider == "Definedge":
-        results, acked = fetch_ltp_definedge_ws(instrument_keys, ws_creds)
+        results, acked = fetch_ltp_definedge_ws(instrument_keys, ws_creds, key_map=key_map)
         remaining_keys = [k for k in instrument_keys if k not in acked]
 
         if remaining_keys:
@@ -1294,12 +1525,13 @@ def fetch_ltp(instrument_keys, access_token, provider="Upstox", client_id="", ws
 
             def fetch_single(k):
                 try:
-                    if '|' in k:
-                        exch_str, token_str = k.split('|')
-                        exch = 'NFO' if exch_str == 'NSE_FO' else 'NSE'
+                    target = (key_map.get(k) if key_map else None) or k
+                    if '|' in target:
+                        exch_str, token_str = target.split('|', 1)
+                        exch = 'NFO' if exch_str == 'NSE_FO' else ('NSE' if exch_str.startswith('NSE') else exch_str)
                     else:
                         exch = 'NSE'
-                        token_str = k
+                        token_str = target
 
                     url = f"{url_base}/{exch}/{token_str}"
                     res = session.get(url, timeout=5)
@@ -1342,6 +1574,8 @@ DEFAULT_FILTERS = {
     "max_pct": "",
     "min_strike": "1000",
     "max_lot": "300",
+    "chk_ltp_abv": True,
+    "ltp_abv_val": 1500.0,
     "inside": "All",
     "diff_mode": "C - L",
     "sort_by": "%P",
@@ -1395,12 +1629,13 @@ def _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, format
         height=table_height,
     )
 
-def render_filter_sidebar():
+def render_filter_sidebar(active_segment="Options"):
     """Render the docked right Filters sidebar outside the table auto-refresh fragment."""
     if "saved_filters" not in st.session_state:
         st.session_state["saved_filters"] = dict(DEFAULT_FILTERS)
 
     sf = st.session_state["saved_filters"]
+    is_spot = (active_segment == "Spot")
 
     with st.container(key="right_filter_sidebar"):
         dh_arrow, dh_title, dh_reset = st.columns([0.65, 1.85, 0.9], vertical_alignment="center")
@@ -1416,6 +1651,7 @@ def render_filter_sidebar():
             for wk in (
                 "search_query_input", "filter_metric_select", "min_pct_input_box",
                 "max_pct_input_box", "min_strike_input_box", "max_lot_input_box",
+                "chk_ltp_abv", "ltp_abv_val_input",
                 "inside_filter_select", "diff_mode_select", "sort_by_select",
                 "color_toggle_radio", "table_layout_radio", "chk_tv", "chk_tp", "chk_broker",
             ):
@@ -1426,7 +1662,11 @@ def render_filter_sidebar():
         metric_opts = ["%H", "%C", "%L", "%P"]
         zone_opts = ["All", "abv H", "H - C", "C - L", "blw L"]
         diff_opts = ["C - L", "H - C", "H - L"]
-        sort_opts = ["%P", "%H", "%C", "%L", "Diff", "Lot Size", "Symbol", "Sr."]
+        sort_opts = (
+            ["%P", "%H", "%C", "%L", "Diff", "Symbol", "Sr."]
+            if is_spot
+            else ["%P", "%H", "%C", "%L", "Diff", "Lot Size", "Symbol", "Sr."]
+        )
         color_opts = ["On", "Off"]
         layout_opts = ["📈 CE Max", "📉 PE Max", "↔️ Split"]
 
@@ -1436,13 +1676,16 @@ def render_filter_sidebar():
             placeholder="Symbol or scrip...",
             key="search_query_input",
         )
-        layout_view = st.radio(
-            "Layout",
-            options=layout_opts,
-            index=layout_opts.index(sf["layout"]) if sf["layout"] in layout_opts else 0,
-            horizontal=True,
-            key="table_layout_radio",
-        )
+        if not is_spot:
+            layout_view = st.radio(
+                "Layout",
+                options=layout_opts,
+                index=layout_opts.index(sf["layout"]) if sf["layout"] in layout_opts else 0,
+                horizontal=True,
+                key="table_layout_radio",
+            )
+        else:
+            layout_view = sf["layout"]
 
         z_col, d_col = st.columns(2)
         inside_filter = z_col.selectbox(
@@ -1458,6 +1701,10 @@ def render_filter_sidebar():
             key="diff_mode_select",
         )
 
+        if st.session_state.get("sort_by_select") not in sort_opts:
+            st.session_state.pop("sort_by_select", None)
+        saved_sort = sf["sort_by"] if sf["sort_by"] in sort_opts else "%P"
+
         fm_col, s_col = st.columns(2)
         filter_metric = fm_col.selectbox(
             "Filter Metric",
@@ -1468,7 +1715,7 @@ def render_filter_sidebar():
         sort_by = s_col.selectbox(
             "↕️ Sort By",
             options=sort_opts,
-            index=sort_opts.index(sf["sort_by"]) if sf["sort_by"] in sort_opts else 0,
+            index=sort_opts.index(saved_sort),
             key="sort_by_select",
         )
 
@@ -1476,9 +1723,26 @@ def render_filter_sidebar():
         min_pct_input = p1.text_input("🔺 Min %", value=sf["min_pct"], placeholder=">= 90", key="min_pct_input_box")
         max_pct_input = p2.text_input("🔻 Max %", value=sf["max_pct"], placeholder="<= 140", key="max_pct_input_box")
 
-        m1, m2 = st.columns(2)
-        min_strike_input = m1.text_input("Min Strike", value=sf["min_strike"], placeholder=">= Strike", key="min_strike_input_box")
-        max_lot_input = m2.text_input("📦 Max Lot", value=sf["max_lot"], placeholder="<= Lot", key="max_lot_input_box")
+        if not is_spot:
+            m1, m2 = st.columns(2)
+            min_strike_input = m1.text_input("Min Strike", value=sf["min_strike"], placeholder=">= Strike", key="min_strike_input_box")
+            max_lot_input = m2.text_input("📦 Max Lot", value=sf["max_lot"], placeholder="<= Lot", key="max_lot_input_box")
+            chk_ltp_abv = sf.get("chk_ltp_abv", True)
+            ltp_abv_val = float(sf.get("ltp_abv_val", 1500.0))
+        else:
+            min_strike_input = sf["min_strike"]
+            max_lot_input = sf["max_lot"]
+            ltp_c1, ltp_c2 = st.columns([0.95, 1.35], vertical_alignment="center", gap="small")
+            chk_ltp_abv = ltp_c1.checkbox("LTP Abv", value=sf.get("chk_ltp_abv", True), key="chk_ltp_abv")
+            ltp_abv_val = ltp_c2.number_input(
+                "LTP Abv Value",
+                min_value=0.0,
+                value=float(sf.get("ltp_abv_val", 1500.0)),
+                step=50.0,
+                format="%.2f",
+                key="ltp_abv_val_input",
+                label_visibility="collapsed",
+            )
 
         color_toggle = st.radio(
             "🎨 Shading",
@@ -1501,6 +1765,8 @@ def render_filter_sidebar():
             "max_pct": max_pct_input,
             "min_strike": min_strike_input,
             "max_lot": max_lot_input,
+            "chk_ltp_abv": chk_ltp_abv,
+            "ltp_abv_val": ltp_abv_val,
             "inside": inside_filter,
             "diff_mode": diff_mode,
             "sort_by": sort_by,
@@ -1522,27 +1788,35 @@ def render_filter_sidebar():
     )
     return st.session_state["saved_filters"]
 
-def display_option_chain(df, access_token, api_provider="Definedge", client_id="", ws_creds=None, filters=None, fetch_live=True):
-    if df.empty:
-        st.info("No data to display. Fetch or upload NSE Bhavcopy files in the sidebar.")
-        return
-
-    df = df.copy()
-
+def _resolve_ltp_series(df, access_token, api_provider, client_id, ws_creds, fetch_live, snapshot_key):
+    """Fetch or resolve cached live LTP for instrument_key rows with Bhavcopy fallback."""
     if access_token:
         all_keys = df['instrument_key'].dropna().unique().tolist()
-        cached_snapshot = st.session_state.get('ltp_snapshot')
+        key_map = None
+        if 'definedge_key' in df.columns:
+            key_map = dict(zip(df['instrument_key'], df['definedge_key']))
+
+        cached_snapshot = st.session_state.get(snapshot_key)
         has_all_keys = isinstance(cached_snapshot, dict) and all(k in cached_snapshot for k in all_keys)
 
         if fetch_live or not has_all_keys:
-            fetched_data = fetch_ltp(all_keys, access_token, provider=api_provider, client_id=client_id, ws_creds=ws_creds)
+            fetched_data = fetch_ltp(
+                all_keys,
+                access_token,
+                provider=api_provider,
+                client_id=client_id,
+                ws_creds=ws_creds,
+                key_map=key_map,
+            )
             if fetched_data:
-                save_ltp_cache(fetched_data)
-                st.session_state['ltp_snapshot'] = fetched_data
+                merged_disk = load_ltp_cache()
+                merged_disk.update(fetched_data)
+                save_ltp_cache(merged_disk)
+                st.session_state[snapshot_key] = fetched_data
                 ltp_cache = fetched_data
             else:
                 ltp_cache = cached_snapshot if isinstance(cached_snapshot, dict) else load_ltp_cache()
-                st.session_state['ltp_snapshot'] = ltp_cache
+                st.session_state[snapshot_key] = ltp_cache
                 st.warning(f"⚠️ Failed to fetch live LTP from {api_provider}. Make sure your credentials are valid. Displaying last cached data.")
         else:
             ltp_cache = cached_snapshot
@@ -1562,87 +1836,50 @@ def display_option_chain(df, access_token, api_provider="Definedge", client_id="
         return last_price if last_price > 0 else cls_price
 
     df['ltp'] = df.apply(clean_ltp, axis=1)
+    return df
 
-    # Ensure Lot Size from NSE_FO is numeric int
-    if 'Lot Size' not in df.columns:
-        df['Lot Size'] = 0
-    else:
-        df['Lot Size'] = pd.to_numeric(df['Lot Size'], errors='coerce').fillna(0).astype(int)
-
-    # Trigger logic
+def _enrich_hcl_metrics(df, diff_mode="C - L"):
+    """Compute H, C, L, %H, %C, %L, %P, and Diff columns on a working dataframe."""
     if 'HighPrice' in df.columns and (df['HighPrice'] > 0).any():
-        df['Trigger'] = df['HighPrice']
+        df['H'] = df['HighPrice']
     else:
-        df['Trigger'] = 0.0
+        df['H'] = 0.0
         high_cache = load_ref_high_cache()
         if high_cache:
-            df['Trigger'] = df['instrument_key'].map(high_cache).fillna(df['Trigger'])
-            
-    if 'ClsPric' in df.columns:
-        df['C'] = df['ClsPric']
+            df['H'] = df['instrument_key'].map(high_cache).fillna(df['H'])
+
+    df['C'] = df['ClsPric'] if 'ClsPric' in df.columns else 0.0
+    df['L'] = df['LowPrice'] if 'LowPrice' in df.columns else 0.0
+
+    def _ratio_pct(num_col, denom_col):
+        denom = pd.to_numeric(df[denom_col], errors='coerce').fillna(0.0)
+        num = pd.to_numeric(df[num_col], errors='coerce').fillna(0.0)
+        valid = (denom > 0) & (num > 0)
+        out = pd.Series(0.0, index=df.index)
+        out[valid] = ((num[valid] / denom[valid]) * 100.0).round(2)
+        return out
+
+    df['%H'] = _ratio_pct('ltp', 'H')
+    df['%C'] = _ratio_pct('ltp', 'C')
+    df['%L'] = _ratio_pct('ltp', 'L')
+
+    prev = pd.to_numeric(df.get('PrevClose', 0.0), errors='coerce').fillna(0.0)
+    ltp_num = pd.to_numeric(df['ltp'], errors='coerce').fillna(0.0)
+    valid_p = (prev > 0) & (ltp_num > 0)
+    pct_p = pd.Series(0.0, index=df.index)
+    pct_p[valid_p] = (((ltp_num[valid_p] - prev[valid_p]) / prev[valid_p]) * 100.0).round(2)
+    df['%P'] = pct_p
+
+    if diff_mode == "H - L":
+        df['Diff'] = df['H'] - df['L']
+    elif diff_mode == "H - C":
+        df['Diff'] = df['H'] - df['C']
     else:
-        df['C'] = 0.0
+        df['Diff'] = df['C'] - df['L']
+    return df
 
-    if 'LowPrice' in df.columns:
-        df['L'] = df['LowPrice']
-    else:
-        df['L'] = 0.0
-
-    def calculate_numeric_change(row):
-        try:
-            trigger = float(row.get('Trigger', 0.0))
-            ltp = float(row.get('ltp', 0.0))
-            if trigger > 0 and ltp > 0:
-                return round((ltp / trigger) * 100, 2)
-        except Exception:
-            pass
-        return 0.0
-
-    def calculate_c_percent(row):
-        try:
-            close_val = float(row.get('C', 0.0))
-            ltp = float(row.get('ltp', 0.0))
-            if close_val > 0 and ltp > 0:
-                return round((ltp / close_val) * 100, 2)
-        except Exception:
-            pass
-        return 0.0
-
-    def calculate_l_percent(row):
-        try:
-            low_val = float(row.get('L', 0.0))
-            ltp = float(row.get('ltp', 0.0))
-            if low_val > 0 and ltp > 0:
-                return round((ltp / low_val) * 100, 2)
-        except Exception:
-            pass
-        return 0.0
-        
-    def calculate_p_percent(row):
-        try:
-            prev_close = float(row.get('PrevClose', 0.0))
-            ltp = float(row.get('ltp', 0.0))
-            if prev_close > 0 and ltp > 0:
-                return round(((ltp - prev_close) / prev_close) * 100, 2)
-        except Exception:
-            pass
-        return 0.0
-
-    df['change_val'] = df.apply(calculate_numeric_change, axis=1)
-    df['%H'] = df['change_val']
-    
-    df['%C_val'] = df.apply(calculate_c_percent, axis=1)
-    df['%C'] = df['%C_val']
-    
-    df['%L_val'] = df.apply(calculate_l_percent, axis=1)
-    df['%L'] = df['%L_val']
-
-    df['%P'] = df.apply(calculate_p_percent, axis=1)
-
-    trigger_col_name = 'H'
-    df = df.rename(columns={'Trigger': trigger_col_name})
-
-    sf = filters if filters is not None else st.session_state.get("saved_filters", dict(DEFAULT_FILTERS))
+def _apply_common_filters(df, sf, active_segment="Options"):
+    """Apply search, % range, Strike/Lot (Options only), and Zone filters, returning (filtered_df, active_chips)."""
     search_query = sf["search"]
     filter_metric = sf["filter_metric"]
     min_pct_input = sf["min_pct"]
@@ -1652,40 +1889,25 @@ def display_option_chain(df, access_token, api_provider="Definedge", client_id="
     inside_filter = sf["inside"]
     diff_mode = sf.get("diff_mode", "C - L")
     sort_by = sf["sort_by"]
-    color_toggle = sf["color"]
-    layout_view = sf["layout"]
-    show_tv_scrip = sf["chk_tv"]
-    show_tp_scrip = sf["chk_tp"]
-    show_broker_scrip = sf["chk_broker"]
 
-    if diff_mode == "H - L":
-        df['Diff'] = df[trigger_col_name] - df['L']
-    elif diff_mode == "H - C":
-        df['Diff'] = df[trigger_col_name] - df['C']
-    else:
-        df['Diff'] = df['C'] - df['L']
-
-    main_col = st.container()
-
-    # Active filter summary pills rendered inside main_col
     active_chips = []
     if search_query.strip():
         active_chips.append(f"🔍 {search_query.strip()}")
-    if min_strike_input.strip():
-        active_chips.append(f"Strike ≥ {min_strike_input.strip()}")
-    if max_lot_input.strip():
-        active_chips.append(f"Lot ≤ {max_lot_input.strip()}")
+    if active_segment == "Options":
+        if min_strike_input.strip():
+            active_chips.append(f"Strike ≥ {min_strike_input.strip()}")
+        if max_lot_input.strip():
+            active_chips.append(f"Lot ≤ {max_lot_input.strip()}")
+    else:
+        if sf.get("chk_ltp_abv", True):
+            active_chips.append(f"LTP > {float(sf.get('ltp_abv_val', 1500.0)):g}")
     if min_pct_input.strip() or max_pct_input.strip():
         active_chips.append(f"{filter_metric}: {min_pct_input.strip() or '—'} to {max_pct_input.strip() or '—'}")
     if inside_filter != "All":
         active_chips.append(f"🎯 {inside_filter}")
     active_chips.append(f"📐 Diff: {diff_mode}")
     active_chips.append(f"↕️ {sort_by}")
-    with main_col:
-        chips_html = "".join(f'<span class="of-chip">{c}</span>' for c in active_chips)
-        st.markdown(f'<div class="of-active-bar">{chips_html}</div>', unsafe_allow_html=True)
 
-    # Apply Global Search Filter
     if search_query.strip():
         q = search_query.strip().lower()
         search_mask = df.astype(str).apply(
@@ -1693,97 +1915,184 @@ def display_option_chain(df, access_token, api_provider="Definedge", client_id="
         ).any(axis=1)
         df = df[search_mask]
 
-    # Apply % Range Filter (Uses the Filter View purely for row filtration)
     if min_pct_input.strip():
         try:
-            min_pct_val = float(min_pct_input.strip())
-            df = df[df[filter_metric] >= min_pct_val]
+            df = df[df[filter_metric] >= float(min_pct_input.strip())]
         except ValueError:
             pass
-            
+
     if max_pct_input.strip():
         try:
-            max_pct_val = float(max_pct_input.strip())
-            df = df[df[filter_metric] <= max_pct_val]
+            df = df[df[filter_metric] <= float(max_pct_input.strip())]
         except ValueError:
             pass
 
-    # Apply Strike Price Filter
-    if min_strike_input.strip():
-        try:
-            min_strike_val = float(min_strike_input.strip())
-            df = df[df['StrikePrice'] >= min_strike_val]
-        except ValueError:
-            pass
+    if active_segment == "Options":
+        if min_strike_input.strip() and 'StrikePrice' in df.columns:
+            try:
+                df = df[df['StrikePrice'] >= float(min_strike_input.strip())]
+            except ValueError:
+                pass
+        if max_lot_input.strip() and 'Lot Size' in df.columns:
+            try:
+                df = df[df['Lot Size'] <= float(max_lot_input.strip())]
+            except ValueError:
+                pass
+    elif sf.get("chk_ltp_abv", True):
+        ltp_abv_val = float(sf.get("ltp_abv_val", 1500.0))
+        df = df[df['ltp'] > ltp_abv_val]
 
-    # Apply Lot Size Filter
-    if max_lot_input.strip():
-        try:
-            max_lot_val = float(max_lot_input.strip())
-            df = df[df['Lot Size'] <= max_lot_val]
-        except ValueError:
-            pass
-
-    # Apply 'Inside' Filter Logic
     if inside_filter == "abv H":
-        df = df[df['ltp'] > df[trigger_col_name]]
+        df = df[df['ltp'] > df['H']]
     elif inside_filter == "H - C":
-        df = df[(df['ltp'] <= df[trigger_col_name]) & (df['ltp'] >= df['C'])]
+        df = df[(df['ltp'] <= df['H']) & (df['ltp'] >= df['C'])]
     elif inside_filter == "C - L":
         df = df[(df['ltp'] < df['C']) & (df['ltp'] >= df['L'])]
     elif inside_filter == "blw L":
         df = df[df['ltp'] < df['L']]
-    # If "All" is selected, the DataFrame passes through without modification
 
-    calls_df = df[df['OptionType'] == 'CE'].copy()
-    puts_df = df[df['OptionType'] == 'PE'].copy()
+    return df, active_chips
 
-    # Apply Sorting (STRICTLY uses the "Sort" Dropdown)
+def _sort_and_index_df(df_in, sort_by):
+    """Sort table rows according to the active Sort By selection and assign 1..N 'Sr.' index."""
+    df_out = df_in.copy()
     sort_column = sort_by
-    sort_ascending = False 
-
+    sort_ascending = False
     if sort_by == 'Sr.':
         sort_column = 'Symbol'
         sort_ascending = True
-    elif sort_by == 'Symbol':
-        sort_ascending = True
-    elif sort_by == 'Diff':
+    elif sort_by in ('Symbol', 'Diff'):
         sort_ascending = True
 
-    if sort_column in calls_df.columns:
-        calls_df = calls_df.sort_values(by=sort_column, ascending=sort_ascending)
-    if sort_column in puts_df.columns:
-        puts_df = puts_df.sort_values(by=sort_column, ascending=sort_ascending)
+    if sort_column not in df_out.columns:
+        sort_column = '%P'
+        sort_ascending = False
 
-    # Overwrite the DataFrame index AFTER sorting, guaranteeing 1 to N order.
-    calls_df.index = range(1, len(calls_df) + 1)
-    calls_df.index.name = 'Sr.'
-    
-    puts_df.index = range(1, len(puts_df) + 1)
-    puts_df.index.name = 'Sr.'
+    if sort_column in df_out.columns:
+        df_out = df_out.sort_values(by=sort_column, ascending=sort_ascending)
 
-    # Build display columns dynamically based on checkboxes
-    display_cols = [
-        'Symbol', 'StrikePrice', 'ltp', '%P', trigger_col_name, '%H', 'C', '%C', 
-        'L', '%L', 'Diff', 'Lot Size'
-    ]
-    
-    # Append Scrip columns conditionally based on checkbox states
-    if show_tv_scrip and 'Tradingview Scrip' in calls_df.columns:
+    df_out.index = range(1, len(df_out) + 1)
+    df_out.index.name = 'Sr.'
+    return df_out
+
+def _build_hcl_styling(sf):
+    """Return dynamic table styling functions and number format dict matching current Filters."""
+    color_toggle = sf["color"]
+    filter_metric = sf["filter_metric"]
+    is_filter_active = bool(sf["min_pct"].strip() or sf["max_pct"].strip())
+
+    def color_hcl_percent(s):
+        if color_toggle == "Off":
+            return [''] * len(s)
+        styles = []
+        s_numeric = pd.to_numeric(s, errors='coerce').fillna(0)
+        is_filtered_col = is_filter_active and (s.name == filter_metric)
+        max_pos = s_numeric[s_numeric > 85].max() if not s_numeric[s_numeric > 85].empty else 86
+        range_pos = max_pos - 85 if max_pos > 85 else 1
+        for val in s_numeric:
+            if is_filtered_col:
+                styles.append(f"background-color: {THEME['filtered_bg']}; color: {THEME['filtered_text']};")
+                continue
+            if val <= 85:
+                styles.append('')
+            else:
+                intensity = min((val - 85) / range_pos, 1.0)
+                alpha = 0.16 + (0.74 * intensity)
+                text_color = '#ffffff' if (alpha > 0.52 or THEME_MODE == 'dark') else THEME['cell_text']
+                styles.append(f'background-color: rgba(16, 185, 129, {alpha}); color: {text_color};')
+        return styles
+
+    def color_p_percent(s):
+        if color_toggle == "Off":
+            return [''] * len(s)
+        styles = []
+        s_numeric = pd.to_numeric(s, errors='coerce').fillna(0)
+        is_filtered_col = is_filter_active and (s.name == filter_metric)
+        max_pos = s_numeric[s_numeric > 0].max() if not s_numeric[s_numeric > 0].empty else 1
+        min_neg = s_numeric[s_numeric < 0].min() if not s_numeric[s_numeric < 0].empty else -1
+        for val in s_numeric:
+            if is_filtered_col:
+                styles.append(f"background-color: {THEME['filtered_bg']}; color: {THEME['filtered_text']};")
+                continue
+            if val == 0:
+                styles.append('')
+            elif val > 0:
+                intensity = val / max_pos
+                alpha = 0.16 + (0.74 * intensity)
+                text_color = '#ffffff' if (alpha > 0.52 or THEME_MODE == 'dark') else THEME['cell_text']
+                styles.append(f'background-color: rgba(16, 185, 129, {alpha}); color: {text_color};')
+            else:
+                intensity = val / min_neg
+                alpha = 0.16 + (0.74 * intensity)
+                text_color = '#ffffff' if (alpha > 0.52 or THEME_MODE == 'dark') else THEME['cell_text']
+                styles.append(f'background-color: rgba(239, 68, 68, {alpha}); color: {text_color};')
+        return styles
+
+    format_dict = {
+        '%H': '{:.2f}%',
+        '%C': '{:.2f}%',
+        '%L': '{:.2f}%',
+        '%P': '{:.2f}%',
+        'H': '{:.2f}',
+        'C': '{:.2f}',
+        'L': '{:.2f}',
+        'Diff': '{:.2f}',
+        'ltp': '{:.2f}',
+        'StrikePrice': '{:.2f}',
+        'Lot Size': '{:d}',
+    }
+    return color_hcl_percent, color_p_percent, format_dict
+
+def _append_scrip_cols(display_cols, df_ref, sf):
+    """Append visible scrip columns in consistent TV / TP / Broker order."""
+    if sf["chk_tv"] and 'Tradingview Scrip' in df_ref.columns:
         display_cols.append('Tradingview Scrip')
-    if show_tp_scrip and 'Trade Point Scrip' in calls_df.columns:
+    if sf["chk_tp"] and 'Trade Point Scrip' in df_ref.columns:
         display_cols.append('Trade Point Scrip')
-    if show_broker_scrip and 'Broker Scrip' in calls_df.columns:
+    if sf["chk_broker"] and 'Broker Scrip' in df_ref.columns:
         display_cols.append('Broker Scrip')
-        
-    display_cols = [col for col in display_cols if col in calls_df.columns]
-    
+    return [col for col in display_cols if col in df_ref.columns]
+
+def display_option_chain(df, access_token, api_provider="Definedge", client_id="", ws_creds=None, filters=None, fetch_live=True):
+    if df.empty:
+        st.info("No data to display. Fetch or upload NSE Bhavcopy files in the sidebar.")
+        return
+
+    df = df.copy()
+    df = _resolve_ltp_series(df, access_token, api_provider, client_id, ws_creds, fetch_live, 'ltp_snapshot_options')
+
+    # Ensure Lot Size from NSE_FO is numeric int
+    if 'Lot Size' not in df.columns:
+        df['Lot Size'] = 0
+    else:
+        df['Lot Size'] = pd.to_numeric(df['Lot Size'], errors='coerce').fillna(0).astype(int)
+
+    sf = filters if filters is not None else st.session_state.get("saved_filters", dict(DEFAULT_FILTERS))
+    df = _enrich_hcl_metrics(df, diff_mode=sf.get("diff_mode", "C - L"))
+
+    main_col = st.container()
+    df, active_chips = _apply_common_filters(df, sf, active_segment="Options")
+
+    with main_col:
+        chips_html = "".join(f'<span class="of-chip">{c}</span>' for c in active_chips)
+        st.markdown(f'<div class="of-active-bar">{chips_html}</div>', unsafe_allow_html=True)
+
+    sort_by = sf["sort_by"]
+    calls_df = _sort_and_index_df(df[df['OptionType'] == 'CE'], sort_by)
+    puts_df = _sort_and_index_df(df[df['OptionType'] == 'PE'], sort_by)
+
+    display_cols = [
+        'Symbol', 'StrikePrice', 'Lot Size', 'ltp', '%P', 'H', '%H', 'C', '%C',
+        'L', '%L', 'Diff'
+    ]
+    display_cols = _append_scrip_cols(display_cols, calls_df, sf)
+
     # --- KPI SUMMARY STRIP ---
     total_cnt = len(df)
     ce_cnt = len(calls_df)
     pe_cnt = len(puts_df)
-    abv_h_cnt = int((df['ltp'] > df[trigger_col_name]).sum()) if total_cnt else 0
-    hc_cnt = int(((df['ltp'] <= df[trigger_col_name]) & (df['ltp'] >= df['C'])).sum()) if total_cnt else 0
+    abv_h_cnt = int((df['ltp'] > df['H']).sum()) if total_cnt else 0
+    hc_cnt = int(((df['ltp'] <= df['H']) & (df['ltp'] >= df['C'])).sum()) if total_cnt else 0
     pos_p_cnt = int((df['%P'] > 0).sum()) if total_cnt else 0
     breadth_pct = round((pos_p_cnt / total_cnt) * 100, 1) if total_cnt else 0.0
     abv_h_pct = round((abv_h_cnt / total_cnt) * 100, 1) if total_cnt else 0.0
@@ -1826,79 +2135,8 @@ def display_option_chain(df, access_token, api_provider="Definedge", client_id="
 </div>
 """, unsafe_allow_html=True)
 
-        # ---------------- DYNAMIC COLOR LOGIC ----------------
-        is_filter_active = bool(min_pct_input.strip() or max_pct_input.strip())
-
-        def color_hcl_percent(s):
-            if color_toggle == "Off":
-                return [''] * len(s)
-
-            styles = []
-            s_numeric = pd.to_numeric(s, errors='coerce').fillna(0)
-            is_filtered_col = is_filter_active and (s.name == filter_metric)
-
-            max_pos = s_numeric[s_numeric > 85].max() if not s_numeric[s_numeric > 85].empty else 86
-            range_pos = max_pos - 85 if max_pos > 85 else 1
-
-            for val in s_numeric:
-                if is_filtered_col:
-                    styles.append(f"background-color: {THEME['filtered_bg']}; color: {THEME['filtered_text']};")
-                    continue
-
-                if val <= 85:
-                    styles.append('')
-                else:
-                    intensity = min((val - 85) / range_pos, 1.0)
-                    alpha = 0.16 + (0.74 * intensity)
-                    text_color = '#ffffff' if (alpha > 0.52 or THEME_MODE == 'dark') else THEME['cell_text']
-                    styles.append(f'background-color: rgba(16, 185, 129, {alpha}); color: {text_color};')
-
-            return styles
-
-        def color_p_percent(s):
-            if color_toggle == "Off":
-                return [''] * len(s)
-
-            styles = []
-            s_numeric = pd.to_numeric(s, errors='coerce').fillna(0)
-            is_filtered_col = is_filter_active and (s.name == filter_metric)
-
-            max_pos = s_numeric[s_numeric > 0].max() if not s_numeric[s_numeric > 0].empty else 1
-            min_neg = s_numeric[s_numeric < 0].min() if not s_numeric[s_numeric < 0].empty else -1
-
-            for val in s_numeric:
-                if is_filtered_col:
-                    styles.append(f"background-color: {THEME['filtered_bg']}; color: {THEME['filtered_text']};")
-                    continue
-
-                if val == 0:
-                    styles.append('')
-                elif val > 0:
-                    intensity = val / max_pos
-                    alpha = 0.16 + (0.74 * intensity)
-                    text_color = '#ffffff' if (alpha > 0.52 or THEME_MODE == 'dark') else THEME['cell_text']
-                    styles.append(f'background-color: rgba(16, 185, 129, {alpha}); color: {text_color};')
-                else:
-                    intensity = val / min_neg
-                    alpha = 0.16 + (0.74 * intensity)
-                    text_color = '#ffffff' if (alpha > 0.52 or THEME_MODE == 'dark') else THEME['cell_text']
-                    styles.append(f'background-color: rgba(239, 68, 68, {alpha}); color: {text_color};')
-
-            return styles
-
-        format_dict = {
-            '%H': '{:.2f}%',
-            '%C': '{:.2f}%',
-            '%L': '{:.2f}%',
-            '%P': '{:.2f}%',
-            trigger_col_name: '{:.2f}',
-            'C': '{:.2f}',
-            'L': '{:.2f}',
-            'Diff': '{:.2f}',
-            'ltp': '{:.2f}',
-            'StrikePrice': '{:.2f}',
-            'Lot Size': '{:d}'
-        }
+        color_hcl_percent, color_p_percent, format_dict = _build_hcl_styling(sf)
+        layout_view = sf["layout"]
 
         if layout_view == "↔️ Split":
             col1, col2 = st.columns(2)
@@ -1925,6 +2163,80 @@ def display_option_chain(df, access_token, api_provider="Definedge", client_id="
                 "📉 Puts (PE)", "PE", "of-count-pe",
                 puts_df, display_cols, color_hcl_percent, color_p_percent, format_dict, THEME,
             )
+
+def display_spot_chain(df, access_token, api_provider="Definedge", client_id="", ws_creds=None, filters=None, fetch_live=True):
+    """Render the F&O Stocks Spot segment dashboard with shared metrics, filters, and CSV export."""
+    if df.empty:
+        st.info("No Spot data to display. Fetch or upload '4. Equity (CM) Bhavcopy' in the sidebar.")
+        return
+
+    df = df.copy()
+    df = _resolve_ltp_series(df, access_token, api_provider, client_id, ws_creds, fetch_live, 'ltp_snapshot_spot')
+
+    sf = filters if filters is not None else st.session_state.get("saved_filters", dict(DEFAULT_FILTERS))
+    df = _enrich_hcl_metrics(df, diff_mode=sf.get("diff_mode", "C - L"))
+
+    main_col = st.container()
+    df, active_chips = _apply_common_filters(df, sf, active_segment="Spot")
+
+    with main_col:
+        chips_html = "".join(f'<span class="of-chip">{c}</span>' for c in active_chips)
+        st.markdown(f'<div class="of-active-bar">{chips_html}</div>', unsafe_allow_html=True)
+
+    spot_df = _sort_and_index_df(df, sf["sort_by"])
+    display_cols = ['Symbol', 'ltp', '%P', 'H', '%H', 'C', '%C', 'L', '%L', 'Diff']
+    display_cols = _append_scrip_cols(display_cols, spot_df, sf)
+
+    total_cnt = len(spot_df)
+    abv_h_cnt = int((spot_df['ltp'] > spot_df['H']).sum()) if total_cnt else 0
+    hc_cnt = int(((spot_df['ltp'] <= spot_df['H']) & (spot_df['ltp'] >= spot_df['C'])).sum()) if total_cnt else 0
+    pos_p_cnt = int((spot_df['%P'] > 0).sum()) if total_cnt else 0
+    breadth_pct = round((pos_p_cnt / total_cnt) * 100, 1) if total_cnt else 0.0
+    abv_h_pct = round((abv_h_cnt / total_cnt) * 100, 1) if total_cnt else 0.0
+    if total_cnt:
+        top_row = spot_df.loc[spot_df['%P'].idxmax()]
+        top_mover = f"{top_row['Symbol']}"
+        top_mover_pct = f"{top_row['%P']:+.2f}%"
+    else:
+        top_mover = "—"
+        top_mover_pct = "No matching rows"
+
+    with main_col:
+        st.markdown(f"""
+<div class="of-kpi-grid">
+    <div class="of-kpi-card">
+        <div class="of-kpi-label">Filtered Stocks</div>
+        <div class="of-kpi-value">{total_cnt}</div>
+        <div class="of-kpi-sub">F&amp;O Spot Universe</div>
+    </div>
+    <div class="of-kpi-card">
+        <div class="of-kpi-label">Above H</div>
+        <div class="of-kpi-value" style="color: {THEME['kpi_green']};">{abv_h_cnt}</div>
+        <div class="of-kpi-sub">{abv_h_pct}% breaking reference H</div>
+    </div>
+    <div class="of-kpi-card">
+        <div class="of-kpi-label">H – C Consolidation</div>
+        <div class="of-kpi-value" style="color: {THEME['kpi_blue']};">{hc_cnt}</div>
+        <div class="of-kpi-sub">Between C &amp; H</div>
+    </div>
+    <div class="of-kpi-card">
+        <div class="of-kpi-label">Bullish Breadth (%P &gt; 0)</div>
+        <div class="of-kpi-value">{breadth_pct}%</div>
+        <div class="of-kpi-sub">{pos_p_cnt} of {total_cnt} positive</div>
+    </div>
+    <div class="of-kpi-card">
+        <div class="of-kpi-label">Top Mover (%P)</div>
+        <div class="of-kpi-value" style="font-size: 1.12rem;">{top_mover}</div>
+        <div class="of-kpi-sub" style="color: {THEME['kpi_green']}; font-weight: 700;">{top_mover_pct}</div>
+    </div>
+</div>
+""", unsafe_allow_html=True)
+
+        color_hcl_percent, color_p_percent, spot_format_dict = _build_hcl_styling(sf)
+        _render_side_section(
+            "📈 Spot (F&amp;O Stocks)", "SPOT", "of-count-spot",
+            spot_df, display_cols, color_hcl_percent, color_p_percent, spot_format_dict, THEME,
+        )
 
 # Secret Handling (Client View Mode vs Sidebar Admin Mode)
 def has_secret(key):
@@ -2166,145 +2478,302 @@ else:
                     st.session_state[msg_key] = f"{success_label} updated from {csv_name or 'uploaded file'}!"
                     st.rerun()
 
-        # 1. Strike Selection (ATM)
-        st.subheader("1. Strike Selection (ATM)")
-        if "strike_nse_date_picker" not in st.session_state:
-            default_strike_date = today_ist
-            saved_strike = meta.get('Strike_Selection', '')
-            if re.fullmatch(r'\d{4}-\d{2}-\d{2}', saved_strike):
-                try:
-                    default_strike_date = min(datetime.strptime(saved_strike, '%Y-%m-%d').date(), today_ist)
-                except ValueError:
-                    pass
-            st.session_state["strike_nse_date_picker"] = default_strike_date
-
-        sc_d, sc_b = st.columns([1.3, 1.0])
-        strike_pick_date = sc_d.date_input("Select Date", max_value=today_ist, key="strike_nse_date_picker", label_visibility="collapsed")
-        if sc_b.button("📥 Fetch", key="fetch_strike_nse_btn", use_container_width=True):
-            with st.spinner("Fetching Strike Selection from NSE..."):
-                found_date, csv_bytes, csv_name = fetch_single_nse_bhavcopy(strike_pick_date)
-            if csv_bytes:
-                with open(FILES['Strike_Selection'], 'wb') as f:
-                    f.write(csv_bytes)
-                save_meta('Strike_Selection', csv_name)
-                if found_date != strike_pick_date:
-                    st.success(f"Loaded {csv_name} (latest available before {strike_pick_date}).")
-                else:
-                    st.success(f"Strike Selection updated for {csv_name}!")
-                st.rerun()
-            else:
-                st.error(f"No NSE Bhavcopy found on or before {strike_pick_date}.")
-
-        _render_manual_upload(
-            'Strike_Selection',
-            "Upload Strike Selection Bhavcopy (CSV/ZIP)",
-            'strike_sel',
-            "Strike Selection file"
-        )
-
-        meta = load_meta()
-        if 'Strike_Selection' in meta and os.path.exists(FILES['Strike_Selection']):
-            st.caption(f"📅 Data Date: {meta['Strike_Selection']}")
-
-        # 2. Previous Day Bhavcopy
-        st.subheader("2. Previous Day Bhavcopy")
-        if "use_prev_bhav_check" not in st.session_state:
-            st.session_state["use_prev_bhav_check"] = bool(meta.get("USE_PREV_BHAV", False))
-        use_custom_prev_bhav = st.checkbox("Use separate Previous Day Bhavcopy", key="use_prev_bhav_check")
-        if bool(use_custom_prev_bhav) != bool(meta.get("USE_PREV_BHAV", False)):
-            save_meta("USE_PREV_BHAV", bool(use_custom_prev_bhav))
-        
-        if use_custom_prev_bhav:
-            if "prev_nse_date_picker" not in st.session_state:
-                default_prev_date = today_ist - timedelta(days=1)
-                saved_prev = meta.get('Prev_Bhavcopy', '')
-                if re.fullmatch(r'\d{4}-\d{2}-\d{2}', saved_prev):
+        show_options_uploads = st.checkbox("Options", value=False, key="chk_ctrl_options_uploads")
+        if show_options_uploads:
+            # 1. Strike Selection (ATM)
+            st.subheader("1. Strike Selection (ATM)")
+            if "strike_nse_date_picker" not in st.session_state:
+                default_strike_date = today_ist
+                saved_strike = meta.get('Strike_Selection', '')
+                if re.fullmatch(r'\d{4}-\d{2}-\d{2}', saved_strike):
                     try:
-                        default_prev_date = min(datetime.strptime(saved_prev, '%Y-%m-%d').date(), today_ist)
+                        default_strike_date = min(datetime.strptime(saved_strike, '%Y-%m-%d').date(), today_ist)
                     except ValueError:
                         pass
-                st.session_state["prev_nse_date_picker"] = default_prev_date
+                st.session_state["strike_nse_date_picker"] = default_strike_date
 
-            pc_d, pc_b = st.columns([1.3, 1.0])
-            prev_pick_date = pc_d.date_input("Select Previous Date", max_value=today_ist, key="prev_nse_date_picker", label_visibility="collapsed")
-            if pc_b.button("📥 Fetch", key="fetch_prev_nse_btn", use_container_width=True):
-                with st.spinner("Fetching Previous Day from NSE..."):
-                    found_date, csv_bytes, csv_name = fetch_single_nse_bhavcopy(prev_pick_date)
+            sc_d, sc_b = st.columns([1.3, 1.0])
+            strike_pick_date = sc_d.date_input("Select Date", max_value=today_ist, key="strike_nse_date_picker", label_visibility="collapsed")
+            if sc_b.button("📥 Fetch", key="fetch_strike_nse_btn", use_container_width=True):
+                with st.spinner("Fetching Strike Selection from NSE..."):
+                    found_date, csv_bytes, csv_name = fetch_single_nse_bhavcopy(strike_pick_date)
                 if csv_bytes:
-                    with open(FILES['Prev_Bhavcopy'], 'wb') as f:
+                    with open(FILES['Strike_Selection'], 'wb') as f:
                         f.write(csv_bytes)
-                    save_meta('Prev_Bhavcopy', csv_name)
-                    if found_date != prev_pick_date:
-                        st.success(f"Loaded {csv_name} (latest available before {prev_pick_date}).")
+                    save_meta('Strike_Selection', csv_name)
+                    if found_date != strike_pick_date:
+                        st.success(f"Loaded {csv_name} (latest available before {strike_pick_date}).")
                     else:
-                        st.success(f"Previous Bhavcopy updated for {csv_name}!")
+                        st.success(f"Strike Selection updated for {csv_name}!")
                     st.rerun()
                 else:
-                    st.error(f"No NSE Bhavcopy found on or before {prev_pick_date}.")
+                    st.error(f"No NSE Bhavcopy found on or before {strike_pick_date}.")
 
             _render_manual_upload(
-                'Prev_Bhavcopy',
-                "Upload Previous Day Bhavcopy (CSV/ZIP)",
-                'prev_sel',
-                "Previous Bhavcopy file"
+                'Strike_Selection',
+                "Upload Strike Selection Bhavcopy (CSV/ZIP)",
+                'strike_sel',
+                "Strike Selection file"
             )
 
             meta = load_meta()
-            if 'Prev_Bhavcopy' in meta and os.path.exists(FILES['Prev_Bhavcopy']):
-                st.caption(f"📅 Data Date: {meta['Prev_Bhavcopy']}")
-        else:
-            st.info("Using Strike Selection (ATM) as Previous Day Bhavcopy.")
+            if 'Strike_Selection' in meta and os.path.exists(FILES['Strike_Selection']):
+                st.caption(f"📅 Data Date: {meta['Strike_Selection']}")
 
-        # 3. Reference Bhavcopy
-        st.subheader("3. Reference Bhavcopy")
-        if "ref_nse_date_range_picker" not in st.session_state:
-            found_ref_dates = re.findall(r'\d{4}-\d{2}-\d{2}', meta.get('Ref_Bhavcopy', ''))
-            if found_ref_dates:
-                try:
-                    parsed_dates = sorted(datetime.strptime(d, '%Y-%m-%d').date() for d in found_ref_dates)
-                    default_ref_range = (min(parsed_dates[0], today_ist), min(parsed_dates[-1], today_ist))
-                except ValueError:
+            # 2. Previous Day Bhavcopy
+            st.subheader("2. Previous Day Bhavcopy")
+            if "use_prev_bhav_check" not in st.session_state:
+                st.session_state["use_prev_bhav_check"] = bool(meta.get("USE_PREV_BHAV", False))
+            use_custom_prev_bhav = st.checkbox("Use separate Previous Day Bhavcopy", key="use_prev_bhav_check")
+            if bool(use_custom_prev_bhav) != bool(meta.get("USE_PREV_BHAV", False)):
+                save_meta("USE_PREV_BHAV", bool(use_custom_prev_bhav))
+            
+            if use_custom_prev_bhav:
+                if "prev_nse_date_picker" not in st.session_state:
+                    default_prev_date = today_ist - timedelta(days=1)
+                    saved_prev = meta.get('Prev_Bhavcopy', '')
+                    if re.fullmatch(r'\d{4}-\d{2}-\d{2}', saved_prev):
+                        try:
+                            default_prev_date = min(datetime.strptime(saved_prev, '%Y-%m-%d').date(), today_ist)
+                        except ValueError:
+                            pass
+                    st.session_state["prev_nse_date_picker"] = default_prev_date
+
+                pc_d, pc_b = st.columns([1.3, 1.0])
+                prev_pick_date = pc_d.date_input("Select Previous Date", max_value=today_ist, key="prev_nse_date_picker", label_visibility="collapsed")
+                if pc_b.button("📥 Fetch", key="fetch_prev_nse_btn", use_container_width=True):
+                    with st.spinner("Fetching Previous Day from NSE..."):
+                        found_date, csv_bytes, csv_name = fetch_single_nse_bhavcopy(prev_pick_date)
+                    if csv_bytes:
+                        with open(FILES['Prev_Bhavcopy'], 'wb') as f:
+                            f.write(csv_bytes)
+                        save_meta('Prev_Bhavcopy', csv_name)
+                        if found_date != prev_pick_date:
+                            st.success(f"Loaded {csv_name} (latest available before {prev_pick_date}).")
+                        else:
+                            st.success(f"Previous Bhavcopy updated for {csv_name}!")
+                        st.rerun()
+                    else:
+                        st.error(f"No NSE Bhavcopy found on or before {prev_pick_date}.")
+
+                _render_manual_upload(
+                    'Prev_Bhavcopy',
+                    "Upload Previous Day Bhavcopy (CSV/ZIP)",
+                    'prev_sel',
+                    "Previous Bhavcopy file"
+                )
+
+                meta = load_meta()
+                if 'Prev_Bhavcopy' in meta and os.path.exists(FILES['Prev_Bhavcopy']):
+                    st.caption(f"📅 Data Date: {meta['Prev_Bhavcopy']}")
+            else:
+                st.info("Using Strike Selection (ATM) as Previous Day Bhavcopy.")
+
+            # 3. Reference Bhavcopy
+            st.subheader("3. Reference Bhavcopy")
+            if "ref_nse_date_range_picker" not in st.session_state:
+                found_ref_dates = re.findall(r'\d{4}-\d{2}-\d{2}', meta.get('Ref_Bhavcopy', ''))
+                if found_ref_dates:
+                    try:
+                        parsed_dates = sorted(datetime.strptime(d, '%Y-%m-%d').date() for d in found_ref_dates)
+                        default_ref_range = (min(parsed_dates[0], today_ist), min(parsed_dates[-1], today_ist))
+                    except ValueError:
+                        today_monday = today_ist - timedelta(days=today_ist.weekday())
+                        default_ref_range = (today_monday - timedelta(days=7), today_monday - timedelta(days=3))
+                else:
                     today_monday = today_ist - timedelta(days=today_ist.weekday())
                     default_ref_range = (today_monday - timedelta(days=7), today_monday - timedelta(days=3))
+                st.session_state["ref_nse_date_range_picker"] = default_ref_range
+
+            ref_picked_dates = st.date_input(
+                "Select Date or Week Range (NSE)",
+                max_value=today_ist,
+                key="ref_nse_date_range_picker"
+            )
+            if st.button("📥 Fetch Range from NSE", key="fetch_ref_nse_btn", use_container_width=True):
+                if isinstance(ref_picked_dates, (list, tuple)):
+                    start_d = ref_picked_dates[0]
+                    end_d = ref_picked_dates[1] if len(ref_picked_dates) > 1 else ref_picked_dates[0]
+                else:
+                    start_d = end_d = ref_picked_dates
+
+                with st.spinner(f"Fetching Reference Bhavcopy ({start_d} to {end_d})..."):
+                    csv_bytes, csv_name, err_msg = fetch_nse_bhavcopy_range(start_d, end_d)
+                if csv_bytes:
+                    with open(FILES['Ref_Bhavcopy'], 'wb') as f:
+                        f.write(csv_bytes)
+                    save_meta('Ref_Bhavcopy', csv_name)
+                    st.success(f"Reference updated: {csv_name}")
+                    st.rerun()
+                else:
+                    st.error(err_msg)
+
+            _render_manual_upload(
+                'Ref_Bhavcopy',
+                "Upload Reference Bhavcopy (Multiple CSVs or ZIP)",
+                'wh_sel',
+                "Reference file",
+                accept_multiple=True
+            )
+
+            meta = load_meta()
+            if 'Ref_Bhavcopy' in meta and os.path.exists(FILES['Ref_Bhavcopy']):
+                st.caption(f"📅 Data Date: {meta['Ref_Bhavcopy']}")
+
+        show_spot_uploads = st.checkbox("Spot", value=False, key="chk_ctrl_spot_uploads")
+        if show_spot_uploads:
+            # 1. Equity (CM) Bhavcopy (Daily EOD CM - used as default Previous Day CM Bhavcopy for %P)
+            st.subheader("1. Equity (CM) Bhavcopy")
+            if "cm_daily_nse_date_picker" not in st.session_state:
+                default_cm_daily_date = today_ist
+                saved_cm_daily = meta.get('CM_Daily_Bhavcopy', '')
+                if re.fullmatch(r'\d{4}-\d{2}-\d{2}', saved_cm_daily):
+                    try:
+                        default_cm_daily_date = min(datetime.strptime(saved_cm_daily, '%Y-%m-%d').date(), today_ist)
+                    except ValueError:
+                        pass
+                st.session_state["cm_daily_nse_date_picker"] = default_cm_daily_date
+
+            cmd_d, cmd_b = st.columns([1.3, 1.0])
+            cm_daily_pick_date = cmd_d.date_input("Select CM Date", max_value=today_ist, key="cm_daily_nse_date_picker", label_visibility="collapsed")
+            if cmd_b.button("📥 Fetch", key="fetch_cm_daily_nse_btn", use_container_width=True):
+                with st.spinner("Fetching Equity (CM) Bhavcopy from NSE..."):
+                    found_date, csv_bytes, csv_name = fetch_single_nse_bhavcopy(
+                        cm_daily_pick_date,
+                        url_template=NSE_CM_BHAV_URL_TEMPLATE,
+                        cache_dir=BHAV_CM_CACHE_DIR,
+                    )
+                if csv_bytes:
+                    with open(FILES['CM_Daily_Bhavcopy'], 'wb') as f:
+                        f.write(csv_bytes)
+                    save_meta('CM_Daily_Bhavcopy', csv_name)
+                    if found_date != cm_daily_pick_date:
+                        st.success(f"Loaded {csv_name} (latest available before {cm_daily_pick_date}).")
+                    else:
+                        st.success(f"Equity (CM) Bhavcopy updated for {csv_name}!")
+                    st.rerun()
+                else:
+                    st.error(f"No NSE CM Bhavcopy found on or before {cm_daily_pick_date}.")
+
+            _render_manual_upload(
+                'CM_Daily_Bhavcopy',
+                "Upload Equity (CM) Bhavcopy (CSV/ZIP)",
+                'cm_daily_sel',
+                "Equity (CM) Bhavcopy"
+            )
+
+            meta = load_meta()
+            if 'CM_Daily_Bhavcopy' in meta and os.path.exists(FILES['CM_Daily_Bhavcopy']):
+                st.caption(f"📅 CM Data: {meta['CM_Daily_Bhavcopy']}")
+
+            # 2. CM Previous Day Bhavcopy
+            st.subheader("2. CM Previous Day Bhavcopy")
+            if "use_cm_prev_bhav_check" not in st.session_state:
+                st.session_state["use_cm_prev_bhav_check"] = bool(meta.get("USE_CM_PREV_BHAV", False))
+            use_custom_cm_prev_bhav = st.checkbox("Use separate Previous Day CM Bhavcopy", key="use_cm_prev_bhav_check")
+            if bool(use_custom_cm_prev_bhav) != bool(meta.get("USE_CM_PREV_BHAV", False)):
+                save_meta("USE_CM_PREV_BHAV", bool(use_custom_cm_prev_bhav))
+
+            if use_custom_cm_prev_bhav:
+                if "cm_prev_nse_date_picker" not in st.session_state:
+                    default_cm_prev_date = today_ist - timedelta(days=1)
+                    saved_cm_prev = meta.get('CM_Prev_Bhavcopy', '')
+                    if re.fullmatch(r'\d{4}-\d{2}-\d{2}', saved_cm_prev):
+                        try:
+                            default_cm_prev_date = min(datetime.strptime(saved_cm_prev, '%Y-%m-%d').date(), today_ist)
+                        except ValueError:
+                            pass
+                    st.session_state["cm_prev_nse_date_picker"] = default_cm_prev_date
+
+                cmp_d, cmp_b = st.columns([1.3, 1.0])
+                cm_prev_pick_date = cmp_d.date_input("Select CM Previous Date", max_value=today_ist, key="cm_prev_nse_date_picker", label_visibility="collapsed")
+                if cmp_b.button("📥 Fetch", key="fetch_cm_prev_nse_btn", use_container_width=True):
+                    with st.spinner("Fetching CM Previous Day from NSE..."):
+                        found_date, csv_bytes, csv_name = fetch_single_nse_bhavcopy(
+                            cm_prev_pick_date,
+                            url_template=NSE_CM_BHAV_URL_TEMPLATE,
+                            cache_dir=BHAV_CM_CACHE_DIR,
+                        )
+                    if csv_bytes:
+                        with open(FILES['CM_Prev_Bhavcopy'], 'wb') as f:
+                            f.write(csv_bytes)
+                        save_meta('CM_Prev_Bhavcopy', csv_name)
+                        if found_date != cm_prev_pick_date:
+                            st.success(f"Loaded {csv_name} (latest available before {cm_prev_pick_date}).")
+                        else:
+                            st.success(f"CM Previous Day updated for {csv_name}!")
+                        st.rerun()
+                    else:
+                        st.error(f"No NSE CM Bhavcopy found on or before {cm_prev_pick_date}.")
+
+                _render_manual_upload(
+                    'CM_Prev_Bhavcopy',
+                    "Upload CM Previous Day Bhavcopy (CSV/ZIP)",
+                    'cm_prev_sel',
+                    "CM Previous Bhavcopy"
+                )
+
+                meta = load_meta()
+                if 'CM_Prev_Bhavcopy' in meta and os.path.exists(FILES['CM_Prev_Bhavcopy']):
+                    st.caption(f"📅 CM Prev Data: {meta['CM_Prev_Bhavcopy']}")
             else:
-                today_monday = today_ist - timedelta(days=today_ist.weekday())
-                default_ref_range = (today_monday - timedelta(days=7), today_monday - timedelta(days=3))
-            st.session_state["ref_nse_date_range_picker"] = default_ref_range
+                st.info("Using Equity (CM) Bhavcopy as Previous Day CM Bhavcopy.")
 
-        ref_picked_dates = st.date_input(
-            "Select Date or Week Range (NSE)",
-            max_value=today_ist,
-            key="ref_nse_date_range_picker"
-        )
-        if st.button("📥 Fetch Range from NSE", key="fetch_ref_nse_btn", use_container_width=True):
-            if isinstance(ref_picked_dates, (list, tuple)):
-                start_d = ref_picked_dates[0]
-                end_d = ref_picked_dates[1] if len(ref_picked_dates) > 1 else ref_picked_dates[0]
-            else:
-                start_d = end_d = ref_picked_dates
+            # 3. CM Reference Bhavcopy
+            st.subheader("3. CM Reference Bhavcopy")
+            if "cm_nse_date_range_picker" not in st.session_state:
+                found_cm_dates = re.findall(r'\d{4}-\d{2}-\d{2}', meta.get('CM_Bhavcopy', ''))
+                if found_cm_dates:
+                    try:
+                        parsed_cm_dates = sorted(datetime.strptime(d, '%Y-%m-%d').date() for d in found_cm_dates)
+                        default_cm_range = (min(parsed_cm_dates[0], today_ist), min(parsed_cm_dates[-1], today_ist))
+                    except ValueError:
+                        today_monday = today_ist - timedelta(days=today_ist.weekday())
+                        default_cm_range = (today_monday - timedelta(days=7), today_monday - timedelta(days=3))
+                else:
+                    today_monday = today_ist - timedelta(days=today_ist.weekday())
+                    default_cm_range = (today_monday - timedelta(days=7), today_monday - timedelta(days=3))
+                st.session_state["cm_nse_date_range_picker"] = default_cm_range
 
-            with st.spinner(f"Fetching Reference Bhavcopy ({start_d} to {end_d})..."):
-                csv_bytes, csv_name, err_msg = fetch_nse_bhavcopy_range(start_d, end_d)
-            if csv_bytes:
-                with open(FILES['Ref_Bhavcopy'], 'wb') as f:
-                    f.write(csv_bytes)
-                save_meta('Ref_Bhavcopy', csv_name)
-                st.success(f"Reference updated: {csv_name}")
-                st.rerun()
-            else:
-                st.error(err_msg)
+            cm_picked_dates = st.date_input(
+                "Select Date or Week Range (NSE CM)",
+                max_value=today_ist,
+                key="cm_nse_date_range_picker"
+            )
+            if st.button("📥 Fetch CM Range from NSE", key="fetch_cm_nse_btn", use_container_width=True):
+                if isinstance(cm_picked_dates, (list, tuple)):
+                    cm_start_d = cm_picked_dates[0]
+                    cm_end_d = cm_picked_dates[1] if len(cm_picked_dates) > 1 else cm_picked_dates[0]
+                else:
+                    cm_start_d = cm_end_d = cm_picked_dates
 
-        _render_manual_upload(
-            'Ref_Bhavcopy',
-            "Upload Reference Bhavcopy (Multiple CSVs or ZIP)",
-            'wh_sel',
-            "Reference file",
-            accept_multiple=True
-        )
+                with st.spinner(f"Fetching CM Reference Bhavcopy ({cm_start_d} to {cm_end_d})..."):
+                    csv_bytes, csv_name, err_msg = fetch_nse_bhavcopy_range(
+                        cm_start_d,
+                        cm_end_d,
+                        url_template=NSE_CM_BHAV_URL_TEMPLATE,
+                        cache_dir=BHAV_CM_CACHE_DIR,
+                    )
+                if csv_bytes:
+                    with open(FILES['CM_Bhavcopy'], 'wb') as f:
+                        f.write(csv_bytes)
+                    save_meta('CM_Bhavcopy', csv_name)
+                    st.success(f"CM Reference updated: {csv_name}")
+                    st.rerun()
+                else:
+                    st.error(err_msg)
 
-        meta = load_meta()
-        if 'Ref_Bhavcopy' in meta and os.path.exists(FILES['Ref_Bhavcopy']):
-            st.caption(f"📅 Data Date: {meta['Ref_Bhavcopy']}")
+            _render_manual_upload(
+                'CM_Bhavcopy',
+                "Upload CM Reference Bhavcopy (Multiple CSVs or ZIP)",
+                'cm_sel',
+                "CM Reference Bhavcopy",
+                accept_multiple=True
+            )
+
+            meta = load_meta()
+            if 'CM_Bhavcopy' in meta and os.path.exists(FILES['CM_Bhavcopy']):
+                st.caption(f"📅 CM Ref Data: {meta['CM_Bhavcopy']}")
 
         st.markdown("---")
         st.header("Auto Refresh")
@@ -2313,18 +2782,25 @@ else:
 
 ensure_fresh_nse_json()
 nse_json_df = load_nse_json()
+nse_eq_df = load_nse_eq_json()
 
 if not nse_json_df.empty:
     run_every = refresh_interval if auto_refresh else None
     strike_file = FILES.get('Strike_Selection') if os.path.exists(FILES.get('Strike_Selection', '')) else None
-    
-    use_custom_prev = st.session_state.get("use_prev_bhav_check", bool(load_meta().get("USE_PREV_BHAV", False)))
+    meta_now = load_meta()
+
+    use_custom_prev = st.session_state.get("use_prev_bhav_check", bool(meta_now.get("USE_PREV_BHAV", False)))
     if use_custom_prev:
         prev_file_path = FILES.get('Prev_Bhavcopy') if os.path.exists(FILES.get('Prev_Bhavcopy', '')) else None
     else:
         prev_file_path = strike_file
 
-    if os.path.exists(FILES['Ref_Bhavcopy']):
+    has_ref_bhav = os.path.exists(FILES['Ref_Bhavcopy'])
+    has_cm_bhav = os.path.exists(FILES['CM_Bhavcopy'])
+
+    df_wh = pd.DataFrame()
+    target_exp = None
+    if has_ref_bhav:
         df_wh, target_exp, all_exps = process_bhavcopy(
             FILES['Ref_Bhavcopy'],
             nse_json_df,
@@ -2333,52 +2809,121 @@ if not nse_json_df.empty:
             prev_bhav_file=prev_file_path
         )
 
-        # Render Header and Filter Sidebar OUTSIDE the auto-refresh fragment
-        if api_provider == "Upstox" or access_token:
-            render_header(target_exp, provider=api_provider, is_live=bool(access_token))
-            render_filter_sidebar()
+    if target_exp is None and 'expiry_dt' in nse_json_df.columns:
+        today_dt = pd.Timestamp(get_ist_now().date())
+        future_exps = sorted(nse_json_df.loc[nse_json_df['expiry_dt'] >= today_dt, 'expiry_dt'].dropna().unique())
+        if future_exps:
+            target_exp = future_exps[min(target_expiry_idx, len(future_exps) - 1)]
 
-            data_context_key = (
-                target_expiry_idx,
-                strike_file,
-                prev_file_path,
-                os.path.getmtime(FILES['Ref_Bhavcopy']),
-                api_provider,
-                access_token,
-            )
-            if st.session_state.get('_data_context_key') != data_context_key:
-                st.session_state['_data_context_key'] = data_context_key
-                st.session_state['_need_ltp_fetch'] = True
-            if st.session_state.pop('force_refresh_ltp', False):
-                st.session_state['_need_ltp_fetch'] = True
-            st.session_state['_outer_ran'] = True
+    pre_seg = st.session_state.get("active_segment_ctrl", "⚡ Options")
+    pre_active_segment = "Spot" if pre_seg == "📈 Spot" else "Options"
 
-            @st.fragment(run_every=run_every)
-            def show_option_dashboard():
-                outer_ran = st.session_state.pop('_outer_ran', False)
-                need_fetch = st.session_state.pop('_need_ltp_fetch', False)
-                # Fetch live LTP on initial load, explicit refresh, data context change, or auto-refresh tick —
-                # skip live API fetch when only manual filter controls changed.
-                should_fetch_live = need_fetch or (not outer_ran)
-                display_option_chain(
-                    df_wh,
+    if api_provider == "Upstox" or access_token:
+        render_header(
+            target_exp,
+            provider=api_provider,
+            is_live=bool(access_token),
+            active_segment=pre_active_segment,
+        )
+
+        seg_val = st.radio(
+            "Segment",
+            options=["⚡ Options", "📈 Spot"],
+            index=0,
+            horizontal=True,
+            key="active_segment_ctrl",
+            label_visibility="collapsed",
+        )
+        active_segment = "Spot" if seg_val == "📈 Spot" else "Options"
+
+        render_filter_sidebar(active_segment=active_segment)
+
+        if active_segment == "Options":
+            if has_ref_bhav:
+                data_context_key = (
+                    "Options",
+                    target_expiry_idx,
+                    strike_file,
+                    prev_file_path,
+                    os.path.getmtime(FILES['Ref_Bhavcopy']),
+                    api_provider,
                     access_token,
-                    api_provider=api_provider,
-                    client_id=client_id,
-                    ws_creds=ws_creds,
-                    filters=st.session_state.get("saved_filters", dict(DEFAULT_FILTERS)),
-                    fetch_live=should_fetch_live,
                 )
+                if st.session_state.get('_data_context_key') != data_context_key:
+                    st.session_state['_data_context_key'] = data_context_key
+                    st.session_state['_need_ltp_fetch'] = True
+                if st.session_state.pop('force_refresh_ltp', False):
+                    st.session_state['_need_ltp_fetch'] = True
+                st.session_state['_outer_ran'] = True
 
-            show_option_dashboard()
+                @st.fragment(run_every=run_every)
+                def show_option_dashboard():
+                    outer_ran = st.session_state.pop('_outer_ran', False)
+                    need_fetch = st.session_state.pop('_need_ltp_fetch', False)
+                    should_fetch_live = need_fetch or (not outer_ran)
+                    display_option_chain(
+                        df_wh,
+                        access_token,
+                        api_provider=api_provider,
+                        client_id=client_id,
+                        ws_creds=ws_creds,
+                        filters=st.session_state.get("saved_filters", dict(DEFAULT_FILTERS)),
+                        fetch_live=should_fetch_live,
+                    )
+
+                show_option_dashboard()
+            else:
+                st.warning("Bhavcopy file not found. Check 'Options' in the Control Panel to fetch or upload '3. Reference Bhavcopy'.")
         else:
-            render_header(target_exp, provider=api_provider, is_live=False)
-            st.info("🔐 Please enter your Definedge API Token & Secret and complete OTP login in the sidebar.")
+            if has_cm_bhav:
+                cm_daily_file = FILES['CM_Daily_Bhavcopy'] if os.path.exists(FILES['CM_Daily_Bhavcopy']) else None
+                use_custom_cm_prev = st.session_state.get("use_cm_prev_bhav_check", bool(meta_now.get("USE_CM_PREV_BHAV", False)))
+                if use_custom_cm_prev:
+                    cm_prev_file = FILES['CM_Prev_Bhavcopy'] if os.path.exists(FILES['CM_Prev_Bhavcopy']) else None
+                else:
+                    cm_prev_file = cm_daily_file
+                df_spot = process_cm_bhavcopy(FILES['CM_Bhavcopy'], nse_json_df, nse_eq_df, prev_cm_file=cm_prev_file)
+                cm_prev_mtime = os.path.getmtime(cm_prev_file) if cm_prev_file else 0
+                data_context_key = (
+                    "Spot",
+                    os.path.getmtime(FILES['CM_Bhavcopy']),
+                    cm_prev_mtime,
+                    api_provider,
+                    access_token,
+                )
+                if st.session_state.get('_data_context_key') != data_context_key:
+                    st.session_state['_data_context_key'] = data_context_key
+                    st.session_state['_need_ltp_fetch'] = True
+                if st.session_state.pop('force_refresh_ltp', False):
+                    st.session_state['_need_ltp_fetch'] = True
+                st.session_state['_outer_ran'] = True
+
+                @st.fragment(run_every=run_every)
+                def show_spot_dashboard():
+                    outer_ran = st.session_state.pop('_outer_ran', False)
+                    need_fetch = st.session_state.pop('_need_ltp_fetch', False)
+                    should_fetch_live = need_fetch or (not outer_ran)
+                    display_spot_chain(
+                        df_spot,
+                        access_token,
+                        api_provider=api_provider,
+                        client_id=client_id,
+                        ws_creds=ws_creds,
+                        filters=st.session_state.get("saved_filters", dict(DEFAULT_FILTERS)),
+                        fetch_live=should_fetch_live,
+                    )
+
+                show_spot_dashboard()
+            else:
+                st.warning("CM Reference Bhavcopy not found. Check 'Spot' in the Control Panel to fetch or upload '3. CM Reference Bhavcopy'.")
     else:
-        # Avoid rendering header twice if blocked by auth
-        if api_provider == "Upstox" or access_token:
-            render_header(provider=api_provider, is_live=bool(access_token))
-        st.warning("Bhavcopy file not found. Fetch or upload '3. Reference Bhavcopy' in the sidebar.")
+        render_header(
+            target_exp,
+            provider=api_provider,
+            is_live=False,
+            active_segment=pre_active_segment,
+        )
+        st.info("🔐 Please enter your Definedge API Token & Secret and complete OTP login in the sidebar.")
 else:
     if api_provider == "Upstox" or access_token:
         render_header(provider=api_provider, is_live=bool(access_token))
