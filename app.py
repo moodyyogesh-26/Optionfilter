@@ -14,6 +14,7 @@ import concurrent.futures
 import zipfile
 import io
 import hashlib
+from urllib.parse import parse_qs, urlparse
 
 # IST Offset
 IST_OFFSET = timedelta(hours=5, minutes=30)
@@ -128,6 +129,32 @@ def get_active_theme_mode():
 def inject_theme_css(theme_mode):
     """Style custom header, KPI, and badge components to match Streamlit's active theme."""
     t = THEMES.get(theme_mode, THEMES["light"])
+    ready_badge_svg = (
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E"
+        "%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E"
+        "%3Cstop offset='0%25' stop-color='%2334d399'/%3E%3Cstop offset='100%25' stop-color='%23059669'/%3E"
+        "%3C/linearGradient%3E%3C/defs%3E"
+        "%3Cpath fill='url(%23g)' d='M23 12l-2.44-2.79.34-3.69-3.61-.82-1.89-3.2L12 2.96 8.6 1.5 "
+        "6.71 4.69 3.1 5.5l.34 3.7L1 12l2.44 2.79-.34 3.7 3.61.82 1.89 3.2L12 21.04l3.4 1.46 "
+        "1.89-3.2 3.61-.82-.34-3.69L23 12z'/%3E"
+        "%3Cpath fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round' "
+        "stroke-linejoin='round' d='M8.6 12.3l2.3 2.3 4.8-5'/%3E%3C/svg%3E"
+    )
+    badge_selectors = []
+    if os.path.exists(FILES['Ref_Bhavcopy']):
+        badge_selectors.append(".st-key-chk_ctrl_options_uploads label p")
+    if os.path.exists(FILES['CM_Bhavcopy']):
+        badge_selectors.append(".st-key-chk_ctrl_spot_uploads label p")
+    ready_badge_css = ""
+    if badge_selectors:
+        p_sel = ", ".join(badge_selectors)
+        after_sel = ", ".join(f"{s}::after" for s in badge_selectors)
+        ready_badge_css = (
+            f"{p_sel} {{ display: inline-flex !important; align-items: center !important; gap: 7px !important; }}\n"
+            f"{after_sel} {{ content: ''; display: inline-block; width: 18px; height: 18px; flex-shrink: 0; "
+            f"background-image: url(\"{ready_badge_svg}\"); background-size: contain; background-repeat: no-repeat; "
+            f"filter: drop-shadow(0 1px 4px rgba(16, 185, 129, 0.45)); }}"
+        )
     st.markdown(f"""
 <style>
     hr {{
@@ -453,13 +480,6 @@ def inject_theme_css(theme_mode):
         gap: 8px !important;
         margin-bottom: -3px !important;
     }}
-    .st-key-table_layout_radio div[role="radiogroup"] {{
-        flex-wrap: wrap !important;
-    }}
-    .st-key-table_layout_radio div[role="radiogroup"] > label:nth-child(3) {{
-        flex-basis: 100% !important;
-        margin-top: 2px !important;
-    }}
     .st-key-side_hdr_row_ce > [data-testid="stElementContainer"]:first-child,
     .st-key-side_hdr_row_pe > [data-testid="stElementContainer"]:first-child,
     .st-key-side_hdr_row_spot > [data-testid="stElementContainer"]:first-child {{
@@ -562,12 +582,9 @@ def inject_theme_css(theme_mode):
         font-size: 0.78rem;
         font-weight: 700;
     }}
+    {ready_badge_css}
 </style>
 """, unsafe_allow_html=True)
-
-THEME_MODE = get_active_theme_mode()
-THEME = THEMES[THEME_MODE]
-inject_theme_css(THEME_MODE)
 
 # Data Directory
 DATA_DIR = 'data'
@@ -598,6 +615,10 @@ FILES = {
     'CM_Bhavcopy': os.path.join(DATA_DIR, 'cm_bhavcopy.csv'),
     'CM_Prev_Bhavcopy': os.path.join(DATA_DIR, 'cm_prev_bhavcopy.csv'),
 }
+
+THEME_MODE = get_active_theme_mode()
+THEME = THEMES[THEME_MODE]
+inject_theme_css(THEME_MODE)
 
 def render_header(target_exp=None, provider=None, is_live=False, active_segment="Options"):
     """Renders the top header bar with brand, live feed badge, timestamp, and expiry pill."""
@@ -1391,6 +1412,119 @@ def process_cm_bhavcopy(cm_bhav_file, df_fo_json, df_eq_json, prev_cm_file=None)
         st.error(f"Error processing CM Bhavcopy: {e}")
         return pd.DataFrame()
 
+ALICEBLUE_BASE_URL = "https://a3.aliceblueonline.com"
+ALICEBLUE_LOGIN_URL_TEMPLATE = "https://ant.aliceblueonline.com/?appcode={app_code}"
+
+def get_aliceblue_login_url(app_code):
+    return ALICEBLUE_LOGIN_URL_TEMPLATE.format(app_code=str(app_code).strip())
+
+def login_aliceblue_get_session(user_id, auth_code, api_secret):
+    """Exchange AliceBlue (userId, authCode, apiSecret) for Bearer userSession JWT."""
+    try:
+        uid = str(user_id).strip()
+        acode = str(auth_code).strip()
+        secret = str(api_secret).strip()
+        if not (uid and acode and secret):
+            return None, "Please enter User ID, Auth Code, and API Secret."
+
+        checksum = hashlib.sha256(f"{uid}{acode}{secret}".encode("utf-8")).hexdigest()
+        url = f"{ALICEBLUE_BASE_URL}/open-api/od/v1/vendor/getUserDetails"
+        res = requests.post(url, json={"checkSum": checksum}, timeout=12)
+        if res.status_code != 200:
+            return None, f"AliceBlue Login Failed ({res.status_code}): {res.text}"
+        data = res.json()
+        stat = str(data.get("stat", "")).lower()
+        if stat not in ("ok", "success") and not data.get("userSession"):
+            return None, f"AliceBlue Login Error: {data.get('emsg', data.get('message', res.text))}"
+
+        user_session = data.get("userSession", "")
+        if user_session:
+            return {
+                "user_session": user_session,
+                "client_id": str(data.get("clientId", uid)),
+            }, "Success"
+        return None, f"No userSession returned. Response: {res.text}"
+    except Exception as e:
+        return None, f"AliceBlue Login Exception: {e}"
+
+def _parse_aliceblue_callback(raw_url_or_code):
+    """Extract (auth_code, user_id) from a redirected AliceBlue URL or query string."""
+    txt = str(raw_url_or_code or "").strip()
+    if not txt:
+        return "", ""
+    if "authCode=" in txt or "authcode=" in txt:
+        qs = parse_qs(urlparse(txt).query if "://" in txt else txt.lstrip("?"))
+        q_low = {k.lower(): v for k, v in qs.items()}
+        ac = (q_low.get("authcode") or [""])[0].strip()
+        uid = (q_low.get("userid") or [""])[0].strip()
+        return ac, uid
+    return txt, ""
+
+def _normalize_broker_token_key(k, key_map=None):
+    """Normalize an instrument_key via optional key_map to 'NFO|<token>' or 'NSE|<token>'."""
+    target = (key_map.get(k) if key_map else None) or k
+    if "|" in target:
+        exch_str, token_str = target.split("|", 1)
+        if exch_str in ("NSE_FO", "NFO"):
+            exch = "NFO"
+        elif exch_str.startswith("NSE"):
+            exch = "NSE"
+        else:
+            exch = exch_str
+        return f"{exch}|{token_str.strip()}"
+    return f"NSE|{target.strip()}"
+
+def fetch_ltp_aliceblue(instrument_keys, user_session, key_map=None):
+    """Batch LTP snapshot via AliceBlue POST /ChartAPIService/chart/get/multi/ohlc."""
+    if not user_session or not instrument_keys:
+        return {}
+
+    url = f"{ALICEBLUE_BASE_URL}/open-api/od/ChartAPIService/chart/get/multi/ohlc"
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {user_session}",
+    }
+
+    orig_lookup = {}
+    payload_items = []
+    for k in instrument_keys:
+        norm = _normalize_broker_token_key(k, key_map=key_map)
+        exch, tok = norm.split("|", 1)
+        if not tok:
+            continue
+        orig_lookup[(exch, tok)] = k
+        payload_items.append({"exchange": exch, "token": tok})
+
+    results = {}
+    session = requests.Session()
+    try:
+        for i in range(0, len(payload_items), 50):
+            chunk = payload_items[i : i + 50]
+            try:
+                res = session.post(url, headers=headers, json=chunk, timeout=10)
+                if res.status_code != 200:
+                    continue
+                data = res.json()
+                items = data.get("data", []) if isinstance(data, dict) else []
+                for item in items:
+                    exch = str(item.get("exchange", "NSE")).strip()
+                    tok = str(item.get("tk", item.get("token", ""))).strip()
+                    raw_ltp = item.get("ltp", item.get("lp", 0.0))
+                    try:
+                        price = float(raw_ltp or 0.0)
+                    except (TypeError, ValueError):
+                        price = 0.0
+                    if price > 0:
+                        orig_k = orig_lookup.get((exch, tok))
+                        if orig_k:
+                            results[orig_k] = price
+            except Exception:
+                pass
+    finally:
+        session.close()
+    return results
+
 def fetch_ltp_definedge_ws(instrument_keys, ws_creds, key_map=None):
     """Fetch initial LTP snapshot for Definedge instruments in one WebSocket session."""
     if not ws_creds:
@@ -1408,15 +1542,7 @@ def fetch_ltp_definedge_ws(instrument_keys, ws_creds, key_map=None):
 
     ws_to_orig = {}
     for k in instrument_keys:
-        mapped = key_map.get(k) if key_map else None
-        target = mapped or k
-        if "|" in target:
-            exch_str, token_str = target.split("|", 1)
-            exch = "NFO" if exch_str == "NSE_FO" else ("NSE" if exch_str.startswith("NSE") else exch_str)
-        else:
-            exch = "NSE"
-            token_str = target
-        ws_to_orig[f"{exch}|{token_str}"] = k
+        ws_to_orig[_normalize_broker_token_key(k, key_map=key_map)] = k
 
     results = {}
     acked = set()
@@ -1509,7 +1635,10 @@ def fetch_ltp(instrument_keys, access_token, provider="Upstox", client_id="", ws
             except Exception:
                 pass
                 
-    elif provider == "Definedge":
+    if provider == "AliceBlue":
+        return fetch_ltp_aliceblue(instrument_keys, access_token, key_map=key_map)
+
+    if provider == "Definedge":
         results, acked = fetch_ltp_definedge_ws(instrument_keys, ws_creds, key_map=key_map)
         remaining_keys = [k for k in instrument_keys if k not in acked]
 
@@ -1525,13 +1654,7 @@ def fetch_ltp(instrument_keys, access_token, provider="Upstox", client_id="", ws
 
             def fetch_single(k):
                 try:
-                    target = (key_map.get(k) if key_map else None) or k
-                    if '|' in target:
-                        exch_str, token_str = target.split('|', 1)
-                        exch = 'NFO' if exch_str == 'NSE_FO' else ('NSE' if exch_str.startswith('NSE') else exch_str)
-                    else:
-                        exch = 'NSE'
-                        token_str = target
+                    exch, token_str = _normalize_broker_token_key(k, key_map=key_map).split("|", 1)
 
                     url = f"{url_base}/{exch}/{token_str}"
                     res = session.get(url, timeout=5)
@@ -1586,8 +1709,42 @@ DEFAULT_FILTERS = {
     "chk_broker": True,
 }
 
-def _render_side_section(title_html, opt_type, count_cls, df_side, display_cols, color_hcl_fn, color_p_fn, format_dict, theme):
-    """Render a CE or PE header card with timestamped CSV download button and option table."""
+ZONE_KPI_SPECS = [
+    ("abv H", "Above H"),
+    ("abv C", "Above C"),
+    ("abv M", "Above M"),
+    ("abv L", "Above L"),
+    ("H - C", "Between C &amp; H"),
+    ("H - M", "Between M &amp; H"),
+    ("H - L", "Between L &amp; H"),
+    ("C - M", "Between C &amp; M"),
+    ("C - L", "Between L &amp; C"),
+    ("M - L", "Between L &amp; M"),
+    ("blw H", "Below H"),
+    ("blw C", "Below C"),
+    ("blw M", "Below M"),
+    ("blw L", "Below L"),
+]
+
+def _get_zone_mask(df, zone_name):
+    """Return boolean mask matching a Zone filter condition on ltp vs H/C/M/L."""
+    if zone_name.startswith("abv "):
+        col = zone_name.split(" ", 1)[1]
+        return df['ltp'] > df[col]
+    if zone_name.startswith("blw "):
+        col = zone_name.split(" ", 1)[1]
+        return df['ltp'] < df[col]
+    if " - " in zone_name:
+        a, b = zone_name.split(" - ", 1)
+        if zone_name in ("C - L", "M - L"):
+            return (df['ltp'] < df[a]) & (df['ltp'] >= df[b])
+        lo = df[[a, b]].min(axis=1)
+        hi = df[[a, b]].max(axis=1)
+        return (df['ltp'] >= lo) & (df['ltp'] <= hi)
+    return pd.Series(True, index=df.index)
+
+def _render_side_section(title_html, opt_type, count_cls, df_side, display_cols, color_hcl_fn, color_p_fn, color_m_fn, format_dict, theme):
+    """Render a CE, PE, or Spot header card with timestamped CSV download button and table."""
     dl_timestamp = get_ist_now().strftime('%Y-%m-%d_%H-%M-%S')
     file_name = f"{opt_type}_{dl_timestamp}.csv"
     csv_bytes = df_side[display_cols].to_csv(index=True).encode('utf-8') if not df_side.empty else b""
@@ -1610,10 +1767,10 @@ def _render_side_section(title_html, opt_type, count_cls, df_side, display_cols,
             disabled=df_side.empty,
             help=f"Download as {file_name}",
         )
-    _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, format_dict, theme)
+    _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, color_m_fn, format_dict, theme)
 
-def _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, format_dict, theme):
-    """Render a styled CE or PE option chain table with dynamic row height."""
+def _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, color_m_fn, format_dict, theme):
+    """Render a styled option/spot table with dynamic row height."""
     table_height = min(1150, max(280, 44 + len(df_side) * 35))
     st.dataframe(
         df_side[display_cols].style
@@ -1622,8 +1779,9 @@ def _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, format
             'text-align': 'center',
             'font-size': '15px',
         })
-        .apply(color_hcl_fn, subset=['%H', '%C', '%L'])
+        .apply(color_hcl_fn, subset=['%H', '%C', '%M', '%L'])
         .apply(color_p_fn, subset=['%P'])
+        .apply(color_m_fn, axis=None)
         .format(format_dict),
         width="stretch",
         height=table_height,
@@ -1659,21 +1817,22 @@ def render_filter_sidebar(active_segment="Options"):
             st.rerun()
 
         st.markdown("---")
-        metric_opts = ["%H", "%C", "%L", "%P"]
-        zone_opts = ["All", "abv H", "H - C", "C - L", "blw L"]
-        diff_opts = ["C - L", "H - C", "H - L"]
+        metric_opts = ["%H", "%C", "%M", "%L", "%P"]
+        zone_opts = ["All"] + [z for z, _ in ZONE_KPI_SPECS]
+        diff_opts = ["H - C", "H - M", "H - L", "C - M", "C - L", "M - L"]
         sort_opts = (
-            ["%P", "%H", "%C", "%L", "Diff", "Symbol", "Sr."]
+            ["%P", "%H", "%C", "%M", "%L", "Diff", "Symbol", "Sr."]
             if is_spot
-            else ["%P", "%H", "%C", "%L", "Diff", "Lot Size", "Symbol", "Sr."]
+            else ["%P", "%H", "%C", "%M", "%L", "Diff", "Lot Size", "Symbol", "Sr."]
         )
         color_opts = ["On", "Off"]
-        layout_opts = ["📈 CE Max", "📉 PE Max", "↔️ Split"]
+        layout_opts = ["↔️ Split", "📈 CE Max", "📉 PE Max"]
 
         search_query = st.text_input(
             "🔍 Search",
             value=sf["search"],
             placeholder="Symbol or scrip...",
+            help="Filter rows by symbol or scrip text (case-insensitive).",
             key="search_query_input",
         )
         if not is_spot:
@@ -1681,7 +1840,8 @@ def render_filter_sidebar(active_segment="Options"):
                 "Layout",
                 options=layout_opts,
                 index=layout_opts.index(sf["layout"]) if sf["layout"] in layout_opts else 0,
-                horizontal=True,
+                horizontal=False,
+                help="Split shows Calls and Puts side-by-side; CE Max or PE Max expands one side to full width.",
                 key="table_layout_radio",
             )
         else:
@@ -1692,12 +1852,14 @@ def render_filter_sidebar(active_segment="Options"):
             "🎯 Zone",
             options=zone_opts,
             index=zone_opts.index(sf["inside"]) if sf["inside"] in zone_opts else 0,
+            help="Filter by where LTP sits relative to Reference H (High), C (Close), M ((H+L)/2), and L (Low).",
             key="inside_filter_select",
         )
         diff_mode = d_col.selectbox(
             "📐 Diff",
             options=diff_opts,
             index=diff_opts.index(sf.get("diff_mode", "C - L")) if sf.get("diff_mode", "C - L") in diff_opts else 0,
+            help="Calculate the Diff column between reference levels (H, C, M, L), e.g., C - L.",
             key="diff_mode_select",
         )
 
@@ -1710,30 +1872,61 @@ def render_filter_sidebar(active_segment="Options"):
             "Filter Metric",
             options=metric_opts,
             index=metric_opts.index(sf["filter_metric"]) if sf["filter_metric"] in metric_opts else 1,
+            help="%H/%C/%M/%L = (LTP / level) × 100 · %P = ((LTP - PrevClose) / PrevClose) × 100 vs previous day close.",
             key="filter_metric_select",
         )
         sort_by = s_col.selectbox(
             "↕️ Sort By",
             options=sort_opts,
             index=sort_opts.index(saved_sort),
+            help="Column used to sort table rows (%P, %H, %C, %M, %L, Diff, Symbol, or Sr.).",
             key="sort_by_select",
         )
 
         p1, p2 = st.columns(2)
-        min_pct_input = p1.text_input("🔺 Min %", value=sf["min_pct"], placeholder=">= 90", key="min_pct_input_box")
-        max_pct_input = p2.text_input("🔻 Max %", value=sf["max_pct"], placeholder="<= 140", key="max_pct_input_box")
+        min_pct_input = p1.text_input(
+            "🔺 Min %",
+            value=sf["min_pct"],
+            placeholder=">= 90",
+            help="Keep rows where the selected Filter Metric is >= this value.",
+            key="min_pct_input_box",
+        )
+        max_pct_input = p2.text_input(
+            "🔻 Max %",
+            value=sf["max_pct"],
+            placeholder="<= 140",
+            help="Keep rows where the selected Filter Metric is <= this value.",
+            key="max_pct_input_box",
+        )
 
         if not is_spot:
             m1, m2 = st.columns(2)
-            min_strike_input = m1.text_input("Min Strike", value=sf["min_strike"], placeholder=">= Strike", key="min_strike_input_box")
-            max_lot_input = m2.text_input("📦 Max Lot", value=sf["max_lot"], placeholder="<= Lot", key="max_lot_input_box")
+            min_strike_input = m1.text_input(
+                "Min Strike",
+                value=sf["min_strike"],
+                placeholder=">= Strike",
+                help="Keep option contracts with StrikePrice >= this value.",
+                key="min_strike_input_box",
+            )
+            max_lot_input = m2.text_input(
+                "📦 Max Lot",
+                value=sf["max_lot"],
+                placeholder="<= Lot",
+                help="Keep option contracts with Lot Size <= this value.",
+                key="max_lot_input_box",
+            )
             chk_ltp_abv = sf.get("chk_ltp_abv", True)
             ltp_abv_val = float(sf.get("ltp_abv_val", 1500.0))
         else:
             min_strike_input = sf["min_strike"]
             max_lot_input = sf["max_lot"]
             ltp_c1, ltp_c2 = st.columns([0.95, 1.35], vertical_alignment="center", gap="small")
-            chk_ltp_abv = ltp_c1.checkbox("LTP Abv", value=sf.get("chk_ltp_abv", True), key="chk_ltp_abv")
+            chk_ltp_abv = ltp_c1.checkbox(
+                "LTP Abv",
+                value=sf.get("chk_ltp_abv", True),
+                help="Keep Spot stocks with LTP strictly above the specified price.",
+                key="chk_ltp_abv",
+            )
             ltp_abv_val = ltp_c2.number_input(
                 "LTP Abv Value",
                 min_value=0.0,
@@ -1749,6 +1942,7 @@ def render_filter_sidebar(active_segment="Options"):
             options=color_opts,
             index=color_opts.index(sf["color"]) if sf["color"] in color_opts else 0,
             horizontal=True,
+            help="Toggle heatmap shading on %P, %H/%C/%M/%L, and gray highlight on M when LTP < M.",
             key="color_toggle_radio",
         )
 
@@ -1850,6 +2044,9 @@ def _enrich_hcl_metrics(df, diff_mode="C - L"):
 
     df['C'] = df['ClsPric'] if 'ClsPric' in df.columns else 0.0
     df['L'] = df['LowPrice'] if 'LowPrice' in df.columns else 0.0
+    h_num = pd.to_numeric(df['H'], errors='coerce').fillna(0.0)
+    l_num = pd.to_numeric(df['L'], errors='coerce').fillna(0.0)
+    df['M'] = (h_num + l_num) / 2.0
 
     def _ratio_pct(num_col, denom_col):
         denom = pd.to_numeric(df[denom_col], errors='coerce').fillna(0.0)
@@ -1861,6 +2058,7 @@ def _enrich_hcl_metrics(df, diff_mode="C - L"):
 
     df['%H'] = _ratio_pct('ltp', 'H')
     df['%C'] = _ratio_pct('ltp', 'C')
+    df['%M'] = _ratio_pct('ltp', 'M')
     df['%L'] = _ratio_pct('ltp', 'L')
 
     prev = pd.to_numeric(df.get('PrevClose', 0.0), errors='coerce').fillna(0.0)
@@ -1874,6 +2072,12 @@ def _enrich_hcl_metrics(df, diff_mode="C - L"):
         df['Diff'] = df['H'] - df['L']
     elif diff_mode == "H - C":
         df['Diff'] = df['H'] - df['C']
+    elif diff_mode == "M - L":
+        df['Diff'] = df['M'] - df['L']
+    elif diff_mode == "H - M":
+        df['Diff'] = df['H'] - df['M']
+    elif diff_mode == "C - M":
+        df['Diff'] = df['C'] - df['M']
     else:
         df['Diff'] = df['C'] - df['L']
     return df
@@ -1942,14 +2146,8 @@ def _apply_common_filters(df, sf, active_segment="Options"):
         ltp_abv_val = float(sf.get("ltp_abv_val", 1500.0))
         df = df[df['ltp'] > ltp_abv_val]
 
-    if inside_filter == "abv H":
-        df = df[df['ltp'] > df['H']]
-    elif inside_filter == "H - C":
-        df = df[(df['ltp'] <= df['H']) & (df['ltp'] >= df['C'])]
-    elif inside_filter == "C - L":
-        df = df[(df['ltp'] < df['C']) & (df['ltp'] >= df['L'])]
-    elif inside_filter == "blw L":
-        df = df[df['ltp'] < df['L']]
+    if inside_filter != "All":
+        df = df[_get_zone_mask(df, inside_filter)]
 
     return df, active_chips
 
@@ -2028,20 +2226,33 @@ def _build_hcl_styling(sf):
                 styles.append(f'background-color: rgba(239, 68, 68, {alpha}); color: {text_color};')
         return styles
 
+    def color_m_below_ltp(df_view):
+        styles = pd.DataFrame('', index=df_view.index, columns=df_view.columns)
+        if color_toggle == "Off" or 'M' not in df_view.columns or 'ltp' not in df_view.columns:
+            return styles
+        ltp_num = pd.to_numeric(df_view['ltp'], errors='coerce').fillna(0.0)
+        m_num = pd.to_numeric(df_view['M'], errors='coerce').fillna(0.0)
+        below_mask = (m_num > 0) & (ltp_num < m_num)
+        gray_bg = '#4b5563' if THEME_MODE == 'dark' else '#d1d5db'
+        styles.loc[below_mask, 'M'] = f"background-color: {gray_bg}; color: {THEME['cell_text']};"
+        return styles
+
     format_dict = {
         '%H': '{:.2f}%',
         '%C': '{:.2f}%',
+        '%M': '{:.2f}%',
         '%L': '{:.2f}%',
         '%P': '{:.2f}%',
         'H': '{:.2f}',
         'C': '{:.2f}',
+        'M': '{:.2f}',
         'L': '{:.2f}',
         'Diff': '{:.2f}',
         'ltp': '{:.2f}',
         'StrikePrice': '{:.2f}',
         'Lot Size': '{:d}',
     }
-    return color_hcl_percent, color_p_percent, format_dict
+    return color_hcl_percent, color_p_percent, color_m_below_ltp, format_dict
 
 def _append_scrip_cols(display_cols, df_ref, sf):
     """Append visible scrip columns in consistent TV / TP / Broker order."""
@@ -2052,6 +2263,63 @@ def _append_scrip_cols(display_cols, df_ref, sf):
     if sf["chk_broker"] and 'Broker Scrip' in df_ref.columns:
         display_cols.append('Broker Scrip')
     return [col for col in display_cols if col in df_ref.columns]
+
+def _render_kpi_strip(df, count_label, count_sub, include_option_type=True, advance_zone=False):
+    """Render the shared 5-card KPI summary strip with rotating Zone card on each refresh."""
+    total_cnt = len(df)
+    abv_m_cnt = int((df['ltp'] > df['M']).sum()) if total_cnt else 0
+    blw_m_cnt = int((df['ltp'] < df['M']).sum()) if total_cnt else 0
+
+    if advance_zone:
+        zone_idx = (st.session_state.get("zone_kpi_idx", -1) + 1) % len(ZONE_KPI_SPECS)
+        st.session_state["zone_kpi_idx"] = zone_idx
+    else:
+        zone_idx = st.session_state.get("zone_kpi_idx", 0) % len(ZONE_KPI_SPECS)
+    zone_name, zone_desc = ZONE_KPI_SPECS[zone_idx]
+    zone_cnt = int(_get_zone_mask(df, zone_name).sum()) if total_cnt else 0
+    zone_pct = round((zone_cnt / total_cnt) * 100, 1) if total_cnt else 0.0
+
+    pos_p_cnt = int((df['%P'] > 0).sum()) if total_cnt else 0
+    breadth_pct = round((pos_p_cnt / total_cnt) * 100, 1) if total_cnt else 0.0
+    abv_m_pct = round((abv_m_cnt / total_cnt) * 100, 1) if total_cnt else 0.0
+    blw_m_pct = round((blw_m_cnt / total_cnt) * 100, 1) if total_cnt else 0.0
+    if total_cnt:
+        top_row = df.loc[df['%P'].idxmax()]
+        top_mover = f"{top_row['Symbol']} {top_row['OptionType']}" if include_option_type else f"{top_row['Symbol']}"
+        top_mover_pct = f"{top_row['%P']:+.2f}%"
+    else:
+        top_mover = "—"
+        top_mover_pct = "No matching rows"
+
+    st.markdown(f"""
+<div class="of-kpi-grid">
+    <div class="of-kpi-card">
+        <div class="of-kpi-label">{count_label}</div>
+        <div class="of-kpi-value">{total_cnt}</div>
+        <div class="of-kpi-sub">{count_sub}</div>
+    </div>
+    <div class="of-kpi-card">
+        <div class="of-kpi-label">Above M / Below M</div>
+        <div class="of-kpi-value" style="color: {THEME['kpi_blue']};">{abv_m_cnt} / {blw_m_cnt}</div>
+        <div class="of-kpi-sub">{abv_m_pct}% above · {blw_m_pct}% below</div>
+    </div>
+    <div class="of-kpi-card">
+        <div class="of-kpi-label">Zone: {zone_name}</div>
+        <div class="of-kpi-value" style="color: {THEME['kpi_blue']};">{zone_cnt}</div>
+        <div class="of-kpi-sub">{zone_pct}% · {zone_desc}</div>
+    </div>
+    <div class="of-kpi-card">
+        <div class="of-kpi-label">Bullish Breadth (%P &gt; 0)</div>
+        <div class="of-kpi-value">{breadth_pct}%</div>
+        <div class="of-kpi-sub">{pos_p_cnt} of {total_cnt} positive</div>
+    </div>
+    <div class="of-kpi-card">
+        <div class="of-kpi-label">Top Mover (%P)</div>
+        <div class="of-kpi-value" style="font-size: 1.12rem;">{top_mover}</div>
+        <div class="of-kpi-sub" style="color: {THEME['kpi_green']}; font-weight: 700;">{top_mover_pct}</div>
+    </div>
+</div>
+""", unsafe_allow_html=True)
 
 def display_option_chain(df, access_token, api_provider="Definedge", client_id="", ws_creds=None, filters=None, fetch_live=True):
     if df.empty:
@@ -2083,59 +2351,14 @@ def display_option_chain(df, access_token, api_provider="Definedge", client_id="
 
     display_cols = [
         'Symbol', 'StrikePrice', 'Lot Size', 'ltp', '%P', 'H', '%H', 'C', '%C',
-        'L', '%L', 'Diff'
+        'M', '%M', 'L', '%L', 'Diff'
     ]
     display_cols = _append_scrip_cols(display_cols, calls_df, sf)
 
-    # --- KPI SUMMARY STRIP ---
-    total_cnt = len(df)
-    ce_cnt = len(calls_df)
-    pe_cnt = len(puts_df)
-    abv_h_cnt = int((df['ltp'] > df['H']).sum()) if total_cnt else 0
-    hc_cnt = int(((df['ltp'] <= df['H']) & (df['ltp'] >= df['C'])).sum()) if total_cnt else 0
-    pos_p_cnt = int((df['%P'] > 0).sum()) if total_cnt else 0
-    breadth_pct = round((pos_p_cnt / total_cnt) * 100, 1) if total_cnt else 0.0
-    abv_h_pct = round((abv_h_cnt / total_cnt) * 100, 1) if total_cnt else 0.0
-    if total_cnt:
-        top_row = df.loc[df['%P'].idxmax()]
-        top_mover = f"{top_row['Symbol']} {top_row['OptionType']}"
-        top_mover_pct = f"{top_row['%P']:+.2f}%"
-    else:
-        top_mover = "—"
-        top_mover_pct = "No matching rows"
-
     with main_col:
-        st.markdown(f"""
-<div class="of-kpi-grid">
-    <div class="of-kpi-card">
-        <div class="of-kpi-label">Filtered Contracts</div>
-        <div class="of-kpi-value">{total_cnt}</div>
-        <div class="of-kpi-sub">{ce_cnt} CE · {pe_cnt} PE</div>
-    </div>
-    <div class="of-kpi-card">
-        <div class="of-kpi-label">Above H</div>
-        <div class="of-kpi-value" style="color: {THEME['kpi_green']};">{abv_h_cnt}</div>
-        <div class="of-kpi-sub">{abv_h_pct}% breaking reference H</div>
-    </div>
-    <div class="of-kpi-card">
-        <div class="of-kpi-label">H – C Consolidation</div>
-        <div class="of-kpi-value" style="color: {THEME['kpi_blue']};">{hc_cnt}</div>
-        <div class="of-kpi-sub">Between C &amp; H</div>
-    </div>
-    <div class="of-kpi-card">
-        <div class="of-kpi-label">Bullish Breadth (%P &gt; 0)</div>
-        <div class="of-kpi-value">{breadth_pct}%</div>
-        <div class="of-kpi-sub">{pos_p_cnt} of {total_cnt} positive</div>
-    </div>
-    <div class="of-kpi-card">
-        <div class="of-kpi-label">Top Mover (%P)</div>
-        <div class="of-kpi-value" style="font-size: 1.12rem;">{top_mover}</div>
-        <div class="of-kpi-sub" style="color: {THEME['kpi_green']}; font-weight: 700;">{top_mover_pct}</div>
-    </div>
-</div>
-""", unsafe_allow_html=True)
+        _render_kpi_strip(df, "Filtered Contracts", f"{len(calls_df)} CE · {len(puts_df)} PE", include_option_type=True, advance_zone=fetch_live)
 
-        color_hcl_percent, color_p_percent, format_dict = _build_hcl_styling(sf)
+        color_hcl_percent, color_p_percent, color_m_below_ltp, format_dict = _build_hcl_styling(sf)
         layout_view = sf["layout"]
 
         if layout_view == "↔️ Split":
@@ -2143,25 +2366,25 @@ def display_option_chain(df, access_token, api_provider="Definedge", client_id="
             with col1:
                 _render_side_section(
                     "📈 Calls (CE)", "CE", "of-count-ce",
-                    calls_df, display_cols, color_hcl_percent, color_p_percent, format_dict, THEME,
+                    calls_df, display_cols, color_hcl_percent, color_p_percent, color_m_below_ltp, format_dict, THEME,
                 )
 
             with col2:
                 _render_side_section(
                     "📉 Puts (PE)", "PE", "of-count-pe",
-                    puts_df, display_cols, color_hcl_percent, color_p_percent, format_dict, THEME,
+                    puts_df, display_cols, color_hcl_percent, color_p_percent, color_m_below_ltp, format_dict, THEME,
                 )
 
         elif layout_view == "📈 CE Max":
             _render_side_section(
                 "📈 Calls (CE)", "CE", "of-count-ce",
-                calls_df, display_cols, color_hcl_percent, color_p_percent, format_dict, THEME,
+                calls_df, display_cols, color_hcl_percent, color_p_percent, color_m_below_ltp, format_dict, THEME,
             )
 
         elif layout_view == "📉 PE Max":
             _render_side_section(
                 "📉 Puts (PE)", "PE", "of-count-pe",
-                puts_df, display_cols, color_hcl_percent, color_p_percent, format_dict, THEME,
+                puts_df, display_cols, color_hcl_percent, color_p_percent, color_m_below_ltp, format_dict, THEME,
             )
 
 def display_spot_chain(df, access_token, api_provider="Definedge", client_id="", ws_creds=None, filters=None, fetch_live=True):
@@ -2184,58 +2407,16 @@ def display_spot_chain(df, access_token, api_provider="Definedge", client_id="",
         st.markdown(f'<div class="of-active-bar">{chips_html}</div>', unsafe_allow_html=True)
 
     spot_df = _sort_and_index_df(df, sf["sort_by"])
-    display_cols = ['Symbol', 'ltp', '%P', 'H', '%H', 'C', '%C', 'L', '%L', 'Diff']
+    display_cols = ['Symbol', 'ltp', '%P', 'H', '%H', 'C', '%C', 'M', '%M', 'L', '%L', 'Diff']
     display_cols = _append_scrip_cols(display_cols, spot_df, sf)
 
-    total_cnt = len(spot_df)
-    abv_h_cnt = int((spot_df['ltp'] > spot_df['H']).sum()) if total_cnt else 0
-    hc_cnt = int(((spot_df['ltp'] <= spot_df['H']) & (spot_df['ltp'] >= spot_df['C'])).sum()) if total_cnt else 0
-    pos_p_cnt = int((spot_df['%P'] > 0).sum()) if total_cnt else 0
-    breadth_pct = round((pos_p_cnt / total_cnt) * 100, 1) if total_cnt else 0.0
-    abv_h_pct = round((abv_h_cnt / total_cnt) * 100, 1) if total_cnt else 0.0
-    if total_cnt:
-        top_row = spot_df.loc[spot_df['%P'].idxmax()]
-        top_mover = f"{top_row['Symbol']}"
-        top_mover_pct = f"{top_row['%P']:+.2f}%"
-    else:
-        top_mover = "—"
-        top_mover_pct = "No matching rows"
-
     with main_col:
-        st.markdown(f"""
-<div class="of-kpi-grid">
-    <div class="of-kpi-card">
-        <div class="of-kpi-label">Filtered Stocks</div>
-        <div class="of-kpi-value">{total_cnt}</div>
-        <div class="of-kpi-sub">F&amp;O Spot Universe</div>
-    </div>
-    <div class="of-kpi-card">
-        <div class="of-kpi-label">Above H</div>
-        <div class="of-kpi-value" style="color: {THEME['kpi_green']};">{abv_h_cnt}</div>
-        <div class="of-kpi-sub">{abv_h_pct}% breaking reference H</div>
-    </div>
-    <div class="of-kpi-card">
-        <div class="of-kpi-label">H – C Consolidation</div>
-        <div class="of-kpi-value" style="color: {THEME['kpi_blue']};">{hc_cnt}</div>
-        <div class="of-kpi-sub">Between C &amp; H</div>
-    </div>
-    <div class="of-kpi-card">
-        <div class="of-kpi-label">Bullish Breadth (%P &gt; 0)</div>
-        <div class="of-kpi-value">{breadth_pct}%</div>
-        <div class="of-kpi-sub">{pos_p_cnt} of {total_cnt} positive</div>
-    </div>
-    <div class="of-kpi-card">
-        <div class="of-kpi-label">Top Mover (%P)</div>
-        <div class="of-kpi-value" style="font-size: 1.12rem;">{top_mover}</div>
-        <div class="of-kpi-sub" style="color: {THEME['kpi_green']}; font-weight: 700;">{top_mover_pct}</div>
-    </div>
-</div>
-""", unsafe_allow_html=True)
+        _render_kpi_strip(spot_df, "Filtered Stocks", "F&amp;O Spot Universe", include_option_type=False, advance_zone=fetch_live)
 
-        color_hcl_percent, color_p_percent, spot_format_dict = _build_hcl_styling(sf)
+        color_hcl_percent, color_p_percent, color_m_below_ltp, spot_format_dict = _build_hcl_styling(sf)
         _render_side_section(
             "📈 Spot (F&amp;O Stocks)", "SPOT", "of-count-spot",
-            spot_df, display_cols, color_hcl_percent, color_p_percent, spot_format_dict, THEME,
+            spot_df, display_cols, color_hcl_percent, color_p_percent, color_m_below_ltp, spot_format_dict, THEME,
         )
 
 # Secret Handling (Client View Mode vs Sidebar Admin Mode)
@@ -2246,8 +2427,11 @@ def has_secret(key):
     except st.errors.StreamlitSecretNotFoundError:
         return False
 
-is_client_view = has_secret("UPSTOX_ACCESS_TOKEN") or (
-    has_secret("DEFINEDGE_API_TOKEN") and has_secret("DEFINEDGE_API_SECRET")
+is_client_view = (
+    has_secret("UPSTOX_ACCESS_TOKEN")
+    or has_secret("ALICEBLUE_USER_SESSION")
+    or ((has_secret("ALICEBLUE_APP_KEY") or has_secret("ALICEBLUE_APP_CODE")) and has_secret("ALICEBLUE_API_SECRET"))
+    or (has_secret("DEFINEDGE_API_TOKEN") and has_secret("DEFINEDGE_API_SECRET"))
 )
 
 if is_client_view:
@@ -2301,6 +2485,63 @@ if is_client_view:
                     del st.session_state['definedge_otp_token']
                     st.rerun()
             st.stop() # Prevents the rest of the app from rendering until logged in
+
+    elif has_secret("ALICEBLUE_USER_SESSION"):
+        api_provider = "AliceBlue"
+        access_token = str(st.secrets["ALICEBLUE_USER_SESSION"]).strip()
+        ws_creds = {}
+        client_id = ""
+
+        st.markdown("""
+        <style>
+            [data-testid="stSidebar"] {display: none;}
+            .block-container {
+                padding-top: 3.5rem !important;
+            }
+        </style>
+        """, unsafe_allow_html=True)
+
+    elif (has_secret("ALICEBLUE_APP_KEY") or has_secret("ALICEBLUE_APP_CODE")) and has_secret("ALICEBLUE_API_SECRET"):
+        api_provider = "AliceBlue"
+        ab_app = str(st.secrets.get("ALICEBLUE_APP_KEY") or st.secrets.get("ALICEBLUE_APP_CODE") or "").strip()
+        ab_sec = str(st.secrets["ALICEBLUE_API_SECRET"]).strip()
+        access_token = st.session_state.get("aliceblue_user_session", "")
+        ws_creds = {}
+        client_id = ""
+
+        st.markdown("""
+        <style>
+            [data-testid="stSidebar"] {display: none;}
+            .block-container {
+                padding-top: 3.5rem !important;
+            }
+        </style>
+        """, unsafe_allow_html=True)
+
+        qp_low = {k.lower(): v for k, v in st.query_params.items()}
+        if not access_token and qp_low.get("authcode") and qp_low.get("userid"):
+            sess, msg = login_aliceblue_get_session(qp_low["userid"], qp_low["authcode"], ab_sec)
+            st.query_params.clear()
+            if sess:
+                st.session_state["aliceblue_user_session"] = sess["user_session"]
+                st.rerun()
+            else:
+                st.error(msg)
+
+        if not access_token:
+            render_header()
+            st.info("🔒 AliceBlue Authentication Required")
+            st.link_button("🔗 Login with AliceBlue", get_aliceblue_login_url(ab_app))
+            pasted = st.text_input("Or paste Redirect URL (if not redirected back here)", type="password").strip()
+            if pasted and st.button("Verify & Login"):
+                ac, uid = _parse_aliceblue_callback(pasted)
+                sess, msg = login_aliceblue_get_session(uid, ac, ab_sec)
+                if sess:
+                    st.session_state["aliceblue_user_session"] = sess["user_session"]
+                    st.rerun()
+                else:
+                    st.error(msg)
+            st.stop()
             
     else:
         api_provider = "Upstox"
@@ -2325,9 +2566,20 @@ else:
     with st.sidebar:
         st.title("⚙️ Control Panel")
         
-        api_provider = st.radio("API Provider", ["Definedge", "Upstox"], index=0, horizontal=True)
-        
         creds = load_api_creds()
+        if creds.get("aliceblue_session") and not (creds.get("definedge_session_key") or creds.get("upstox_token")):
+            default_provider_idx = 2
+        elif creds.get("upstox_token") and not creds.get("definedge_session_key"):
+            default_provider_idx = 1
+        else:
+            default_provider_idx = 0
+
+        api_provider = st.radio(
+            "API Provider",
+            ["Definedge", "Upstox", "AliceBlue"],
+            index=default_provider_idx,
+            horizontal=True,
+        )
         
         if api_provider == "Upstox":
             saved_token = creds.get('upstox_token', '')
@@ -2337,6 +2589,74 @@ else:
             if access_token != saved_token:
                 creds['upstox_token'] = access_token
                 save_api_creds(creds)
+        elif api_provider == "AliceBlue":
+            ws_creds = {}
+            client_id = ""
+            saved_ab_app = creds.get("aliceblue_app_code", "")
+            saved_ab_sec = creds.get("aliceblue_api_secret", "")
+            saved_ab_sess = creds.get("aliceblue_session", "")
+
+            ab_app = st.text_input("AliceBlue App Key", value=saved_ab_app, type="password").strip()
+            ab_sec = st.text_input("AliceBlue API Secret", value=saved_ab_sec, type="password").strip()
+
+            if ab_app != saved_ab_app or ab_sec != saved_ab_sec:
+                creds["aliceblue_app_code"] = ab_app
+                creds["aliceblue_api_secret"] = ab_sec
+                creds["aliceblue_session"] = ""
+                save_api_creds(creds)
+                saved_ab_sess = ""
+
+            access_token = saved_ab_sess
+
+            qp_low = {k.lower(): v for k, v in st.query_params.items()}
+            if not access_token and ab_app and ab_sec and qp_low.get("authcode") and qp_low.get("userid"):
+                with st.spinner("Completing AliceBlue login..."):
+                    session_data, msg = login_aliceblue_get_session(qp_low["userid"], qp_low["authcode"], ab_sec)
+                st.query_params.clear()
+                if session_data:
+                    creds["aliceblue_session"] = session_data["user_session"]
+                    creds["aliceblue_user_id"] = session_data.get("client_id", qp_low["userid"])
+                    save_api_creds(creds)
+                    st.success("Connected to AliceBlue!")
+                    time.sleep(0.5)
+                    st.rerun()
+                else:
+                    st.error(msg)
+
+            if ab_app and ab_sec and not access_token:
+                st.link_button(
+                    "🔗 Login with AliceBlue",
+                    get_aliceblue_login_url(ab_app),
+                    use_container_width=True,
+                )
+                pasted = st.text_input(
+                    "Redirect URL (only if not auto-redirected)",
+                    value="",
+                    type="password",
+                    placeholder="http://localhost:8503/?authCode=...&userId=...",
+                ).strip()
+                if pasted and st.button("Verify & Login", use_container_width=True):
+                    ac, uid = _parse_aliceblue_callback(pasted)
+                    if not (ac and uid):
+                        st.error("Paste the full redirect URL containing both authCode and userId.")
+                    else:
+                        with st.spinner("Verifying AliceBlue session..."):
+                            session_data, msg = login_aliceblue_get_session(uid, ac, ab_sec)
+                        if session_data:
+                            creds["aliceblue_session"] = session_data["user_session"]
+                            creds["aliceblue_user_id"] = session_data.get("client_id", uid)
+                            save_api_creds(creds)
+                            st.success("Connected to AliceBlue!")
+                            time.sleep(0.5)
+                            st.rerun()
+                        else:
+                            st.error(msg)
+            elif access_token:
+                st.success("Connected to AliceBlue ✅")
+                if st.button("Logout of AliceBlue", use_container_width=True):
+                    creds["aliceblue_session"] = ""
+                    save_api_creds(creds)
+                    st.rerun()
         else:
             saved_definedge_token = creds.get('definedge_token', '')
             saved_definedge_secret = creds.get('definedge_secret', '')
@@ -2478,7 +2798,11 @@ else:
                     st.session_state[msg_key] = f"{success_label} updated from {csv_name or 'uploaded file'}!"
                     st.rerun()
 
-        show_options_uploads = st.checkbox("Options", value=False, key="chk_ctrl_options_uploads")
+        show_options_uploads = st.checkbox(
+            "Options",
+            value=False,
+            key="chk_ctrl_options_uploads",
+        )
         if show_options_uploads:
             # 1. Strike Selection (ATM)
             st.subheader("1. Strike Selection (ATM)")
@@ -2620,7 +2944,11 @@ else:
             if 'Ref_Bhavcopy' in meta and os.path.exists(FILES['Ref_Bhavcopy']):
                 st.caption(f"📅 Data Date: {meta['Ref_Bhavcopy']}")
 
-        show_spot_uploads = st.checkbox("Spot", value=False, key="chk_ctrl_spot_uploads")
+        show_spot_uploads = st.checkbox(
+            "Spot",
+            value=False,
+            key="chk_ctrl_spot_uploads",
+        )
         if show_spot_uploads:
             # 1. Equity (CM) Bhavcopy (Daily EOD CM - used as default Previous Day CM Bhavcopy for %P)
             st.subheader("1. Equity (CM) Bhavcopy")
@@ -2923,7 +3251,10 @@ if not nse_json_df.empty:
             is_live=False,
             active_segment=pre_active_segment,
         )
-        st.info("🔐 Please enter your Definedge API Token & Secret and complete OTP login in the sidebar.")
+        if api_provider == "AliceBlue":
+            st.info("🔐 Please enter your AliceBlue App Key & API Secret in the sidebar and login with AliceBlue.")
+        else:
+            st.info("🔐 Please enter your Definedge API Token & Secret and complete OTP login in the sidebar.")
 else:
     if api_provider == "Upstox" or access_token:
         render_header(provider=api_provider, is_live=bool(access_token))
