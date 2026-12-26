@@ -2032,8 +2032,8 @@ def _resolve_ltp_series(df, access_token, api_provider, client_id, ws_creds, fet
     df['ltp'] = df.apply(clean_ltp, axis=1)
     return df
 
-def _enrich_hcl_metrics(df, diff_mode="C - L"):
-    """Compute H, C, L, %H, %C, %L, %P, and Diff columns on a working dataframe."""
+def _enrich_hcl_metrics(df, diff_mode="C - L", center_zero=False):
+    """Compute H, C, M, L, %H, %C, %M, %L, %P, and Diff columns on a working dataframe."""
     if 'HighPrice' in df.columns and (df['HighPrice'] > 0).any():
         df['H'] = df['HighPrice']
     else:
@@ -2053,7 +2053,10 @@ def _enrich_hcl_metrics(df, diff_mode="C - L"):
         num = pd.to_numeric(df[num_col], errors='coerce').fillna(0.0)
         valid = (denom > 0) & (num > 0)
         out = pd.Series(0.0, index=df.index)
-        out[valid] = ((num[valid] / denom[valid]) * 100.0).round(2)
+        if center_zero:
+            out[valid] = (((num[valid] - denom[valid]) / denom[valid]) * 100.0).round(2)
+        else:
+            out[valid] = ((num[valid] / denom[valid]) * 100.0).round(2)
         return out
 
     df['%H'] = _ratio_pct('ltp', 'H')
@@ -2173,32 +2176,11 @@ def _sort_and_index_df(df_in, sort_by):
     df_out.index.name = 'Sr.'
     return df_out
 
-def _build_hcl_styling(sf):
+def _build_hcl_styling(sf, center_zero=False):
     """Return dynamic table styling functions and number format dict matching current Filters."""
     color_toggle = sf["color"]
     filter_metric = sf["filter_metric"]
     is_filter_active = bool(sf["min_pct"].strip() or sf["max_pct"].strip())
-
-    def color_hcl_percent(s):
-        if color_toggle == "Off":
-            return [''] * len(s)
-        styles = []
-        s_numeric = pd.to_numeric(s, errors='coerce').fillna(0)
-        is_filtered_col = is_filter_active and (s.name == filter_metric)
-        max_pos = s_numeric[s_numeric > 85].max() if not s_numeric[s_numeric > 85].empty else 86
-        range_pos = max_pos - 85 if max_pos > 85 else 1
-        for val in s_numeric:
-            if is_filtered_col:
-                styles.append(f"background-color: {THEME['filtered_bg']}; color: {THEME['filtered_text']};")
-                continue
-            if val <= 85:
-                styles.append('')
-            else:
-                intensity = min((val - 85) / range_pos, 1.0)
-                alpha = 0.16 + (0.74 * intensity)
-                text_color = '#ffffff' if (alpha > 0.52 or THEME_MODE == 'dark') else THEME['cell_text']
-                styles.append(f'background-color: rgba(16, 185, 129, {alpha}); color: {text_color};')
-        return styles
 
     def color_p_percent(s):
         if color_toggle == "Off":
@@ -2224,6 +2206,29 @@ def _build_hcl_styling(sf):
                 alpha = 0.16 + (0.74 * intensity)
                 text_color = '#ffffff' if (alpha > 0.52 or THEME_MODE == 'dark') else THEME['cell_text']
                 styles.append(f'background-color: rgba(239, 68, 68, {alpha}); color: {text_color};')
+        return styles
+
+    def color_hcl_percent(s):
+        if center_zero:
+            return color_p_percent(s)
+        if color_toggle == "Off":
+            return [''] * len(s)
+        styles = []
+        s_numeric = pd.to_numeric(s, errors='coerce').fillna(0)
+        is_filtered_col = is_filter_active and (s.name == filter_metric)
+        max_pos = s_numeric[s_numeric > 85].max() if not s_numeric[s_numeric > 85].empty else 86
+        range_pos = max_pos - 85 if max_pos > 85 else 1
+        for val in s_numeric:
+            if is_filtered_col:
+                styles.append(f"background-color: {THEME['filtered_bg']}; color: {THEME['filtered_text']};")
+                continue
+            if val <= 85:
+                styles.append('')
+            else:
+                intensity = min((val - 85) / range_pos, 1.0)
+                alpha = 0.16 + (0.74 * intensity)
+                text_color = '#ffffff' if (alpha > 0.52 or THEME_MODE == 'dark') else THEME['cell_text']
+                styles.append(f'background-color: rgba(16, 185, 129, {alpha}); color: {text_color};')
         return styles
 
     def color_m_below_ltp(df_view):
@@ -2336,7 +2341,7 @@ def display_option_chain(df, access_token, api_provider="Definedge", client_id="
         df['Lot Size'] = pd.to_numeric(df['Lot Size'], errors='coerce').fillna(0).astype(int)
 
     sf = filters if filters is not None else st.session_state.get("saved_filters", dict(DEFAULT_FILTERS))
-    df = _enrich_hcl_metrics(df, diff_mode=sf.get("diff_mode", "C - L"))
+    df = _enrich_hcl_metrics(df, diff_mode=sf.get("diff_mode", "C - L"), center_zero=True)
 
     main_col = st.container()
     df, active_chips = _apply_common_filters(df, sf, active_segment="Options")
@@ -2397,7 +2402,7 @@ def display_spot_chain(df, access_token, api_provider="Definedge", client_id="",
     df = _resolve_ltp_series(df, access_token, api_provider, client_id, ws_creds, fetch_live, 'ltp_snapshot_spot')
 
     sf = filters if filters is not None else st.session_state.get("saved_filters", dict(DEFAULT_FILTERS))
-    df = _enrich_hcl_metrics(df, diff_mode=sf.get("diff_mode", "C - L"))
+    df = _enrich_hcl_metrics(df, diff_mode=sf.get("diff_mode", "C - L"), center_zero=True)
 
     main_col = st.container()
     df, active_chips = _apply_common_filters(df, sf, active_segment="Spot")
@@ -2413,7 +2418,7 @@ def display_spot_chain(df, access_token, api_provider="Definedge", client_id="",
     with main_col:
         _render_kpi_strip(spot_df, "Filtered Stocks", "F&amp;O Spot Universe", include_option_type=False, advance_zone=fetch_live)
 
-        color_hcl_percent, color_p_percent, color_m_below_ltp, spot_format_dict = _build_hcl_styling(sf)
+        color_hcl_percent, color_p_percent, color_m_below_ltp, spot_format_dict = _build_hcl_styling(sf, center_zero=True)
         _render_side_section(
             "📈 Spot (F&amp;O Stocks)", "SPOT", "of-count-spot",
             spot_df, display_cols, color_hcl_percent, color_p_percent, color_m_below_ltp, spot_format_dict, THEME,
