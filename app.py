@@ -2341,7 +2341,7 @@ def display_option_chain(df, access_token, api_provider="Definedge", client_id="
         df['Lot Size'] = pd.to_numeric(df['Lot Size'], errors='coerce').fillna(0).astype(int)
 
     sf = filters if filters is not None else st.session_state.get("saved_filters", dict(DEFAULT_FILTERS))
-    df = _enrich_hcl_metrics(df, diff_mode=sf.get("diff_mode", "C - L"), center_zero=True)
+    df = _enrich_hcl_metrics(df, diff_mode=sf.get("diff_mode", "C - L"), center_zero=False)
 
     main_col = st.container()
     df, active_chips = _apply_common_filters(df, sf, active_segment="Options")
