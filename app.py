@@ -2668,7 +2668,7 @@ def _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, color_
     sel_bg = "rgba(56, 189, 248, 0.24)" if is_dark else "rgba(37, 99, 235, 0.16)"
     anchor_col = "#38bdf8" if is_dark else "#2563eb"
     toast_bg = "#0ea5e9" if is_dark else "#1d4ed8"
-    min_h_for_chart = 445 if active_charts else 280
+    min_h_for_chart = min(560, max(445, int(chart_width * 0.50) + 80)) if active_charts else 280
     tbl_max_h = min(1150, max(min_h_for_chart, 44 + len(disp) * 35))
     iframe_h = tbl_max_h + 10
     charts_json = json.dumps(active_charts, separators=(",", ":")).replace("<", "\\u003c")
@@ -2883,7 +2883,7 @@ def _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, color_
     const W = Math.min({int(chart_width)}, Math.max(260, window.innerWidth - 16));
     const hdrH = 40;
     const xH = 19;
-    const targetPriceH = Math.max(240, Math.min(390, Math.round(W * 0.52)));
+    const targetPriceH = Math.max(240, Math.min(460, Math.round(W * 0.52)));
     const priceH = Math.min(targetPriceH, Math.max(220, window.innerHeight - hdrH - xH - 18));
     const H = hdrH + priceH + xH;
     const padL = 6, rw = 90;
@@ -3494,8 +3494,8 @@ def render_filter_sidebar(active_segment="Options"):
             hc_width = st.slider(
                 "Chart Width (px)",
                 min_value=220,
-                max_value=840,
-                value=max(220, min(840, int(sf.get("hc_width", 720)))),
+                max_value=1080,
+                value=max(220, min(1080, int(sf.get("hc_width", 720)))),
                 step=20,
                 key="hc_width_slider",
             )
