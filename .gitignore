@@ -15,6 +15,9 @@ data/ltp_cache.json
 data/token.json
 data/meta.json
 data/weekly_high_cache.json
+data/_nse_parsed.pkl
+data/candle_cache/
+data/bhav_cache*/
 *.csv
 *.gz
 *.zip

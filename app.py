@@ -5,6 +5,7 @@ import math
 import os
 import time
 import gzip
+import pickle
 import shutil
 import json
 import re
@@ -15,7 +16,7 @@ import zipfile
 import io
 import hashlib
 import html as html_lib
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 # IST Offset
 IST_OFFSET = timedelta(hours=5, minutes=30)
@@ -867,7 +868,7 @@ def _extract_single_csv_from_zip_bytes(zip_bytes):
             return f.read()
 
 def fetch_nse_bhavcopy_for_date(target_date, session=None, url_template=NSE_BHAV_URL_TEMPLATE, cache_dir=BHAV_CACHE_DIR):
-    """Fetch a single trading day's NSE UDiFF Bhavcopy CSV bytes (with local cache)."""
+    """Fetch a single trading day's NSE UDiFF Bhavcopy CSV bytes (checking local + sibling Q-Trend/JSTT caches)."""
     if isinstance(target_date, datetime):
         target_date = target_date.date()
 
@@ -876,6 +877,21 @@ def fetch_nse_bhavcopy_for_date(target_date, session=None, url_template=NSE_BHAV
     if os.path.exists(cache_path) and os.path.getsize(cache_path) > 0:
         with open(cache_path, 'rb') as f:
             return f.read(), date_iso
+
+    sub_name = os.path.basename(os.path.normpath(cache_dir))
+    app_root = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
+    for sib_app in ("Q-Trendfilter", "JSTT-Scanner"):
+        sib_path = os.path.normpath(os.path.join(app_root, "..", sib_app, "data", sub_name, f"{date_iso}.csv"))
+        try:
+            if os.path.exists(sib_path) and os.path.getsize(sib_path) > 0:
+                with open(sib_path, 'rb') as sfh:
+                    raw_b = sfh.read()
+                os.makedirs(cache_dir, exist_ok=True)
+                with open(cache_path, 'wb') as lfh:
+                    lfh.write(raw_b)
+                return raw_b, date_iso
+        except Exception:
+            pass
 
     if target_date.weekday() >= 5:
         return None, None
@@ -1091,11 +1107,55 @@ def ensure_fresh_nse_json():
         else:
             st.error(f"Error downloading NSE.json: {e}")
 
-@st.cache_data
+NSE_PARSED_CACHE = os.path.join("data", "_nse_parsed.pkl")
+_NSE_KEEP_COLS = [
+    "segment", "instrument_key", "exchange_token", "trading_symbol",
+    "underlying_symbol", "strike_price", "instrument_type", "expiry", "lot_size",
+]
+_FO_USECOLS = {
+    "FinInstrmTp", "TckrSymb", "XpryDt", "ClsPric", "StrkPric",
+    "OptnTp", "HghPric", "LwPric", "LastPric", "FinInstrmNm", "TradDt",
+}
+_CM_USECOLS = {
+    "TckrSymb", "SctySrs", "ClsPric", "HghPric", "LwPric",
+    "LastPric", "PrvsClsgPric", "TradDt", "ISIN",
+}
+
+def _file_sig(path):
+    """Fast (path, mtime_ns, size) signature for Streamlit cache invalidation."""
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        stt = os.stat(path)
+        return (str(path), stt.st_mtime_ns, stt.st_size)
+    except OSError:
+        return None
+
+@st.cache_data(show_spinner=False)
 def _load_nse_raw():
     if os.path.exists(NSE_JSON_PATH):
+        sig = _file_sig(NSE_JSON_PATH)
+        # Fast binary pickle sidecar (~0.08s vs ~1.5s JSON parse)
+        if sig and os.path.exists(NSE_PARSED_CACHE):
+            try:
+                with open(NSE_PARSED_CACHE, "rb") as pf:
+                    cached = pickle.load(pf)
+                if isinstance(cached, dict) and cached.get("sig") == sig:
+                    return cached["df"]
+            except Exception:
+                pass
         try:
-            return pd.read_json(NSE_JSON_PATH)
+            df = pd.read_json(NSE_JSON_PATH)
+            keep = [c for c in _NSE_KEEP_COLS if c in df.columns]
+            if keep:
+                df = df[keep].copy()
+            try:
+                os.makedirs(os.path.dirname(NSE_PARSED_CACHE), exist_ok=True)
+                with open(NSE_PARSED_CACHE, "wb") as pf:
+                    pickle.dump({"sig": sig, "df": df}, pf)
+            except Exception:
+                pass
+            return df
         except Exception as e:
             st.error(f"Error loading NSE.json: {e}")
             return pd.DataFrame()
@@ -1143,9 +1203,16 @@ def load_nse_eq_json():
         st.error(f"Error parsing NSE_EQ in NSE.json: {e}")
         return pd.DataFrame()
 
-def process_bhavcopy(bhav_file, df_json, target_expiry_index=0, strike_bhav_file=None, prev_bhav_file=None):
+@st.cache_data(show_spinner=False)
+def _process_bhavcopy_cached(bhav_sig, strike_sig, prev_sig, nse_sig, _df_json, target_expiry_index=0):
+    if not bhav_sig:
+        return pd.DataFrame(), None, []
+    bhav_file = bhav_sig[0]
+    strike_bhav_file = strike_sig[0] if strike_sig else None
+    prev_bhav_file = prev_sig[0] if prev_sig else None
+    df_json = _df_json
     try:
-        df_bhav = pd.read_csv(bhav_file)
+        df_bhav = pd.read_csv(bhav_file, usecols=lambda c: c in _FO_USECOLS)
         
         required_cols = ['FinInstrmTp', 'TckrSymb', 'XpryDt', 'ClsPric', 'StrkPric', 'OptnTp', 'HghPric', 'LwPric', 'LastPric']
         if not all(col in df_bhav.columns for col in required_cols):
@@ -1155,7 +1222,7 @@ def process_bhavcopy(bhav_file, df_json, target_expiry_index=0, strike_bhav_file
         df_selection = df_bhav
         if strike_bhav_file and os.path.exists(strike_bhav_file):
             try:
-                df_strike = pd.read_csv(strike_bhav_file)
+                df_strike = pd.read_csv(strike_bhav_file, usecols=lambda c: c in _FO_USECOLS)
                 if all(col in df_strike.columns for col in ['FinInstrmTp', 'TckrSymb', 'XpryDt', 'ClsPric', 'StrkPric', 'OptnTp']):
                     df_selection = df_strike
             except Exception:
@@ -1272,7 +1339,7 @@ def process_bhavcopy(bhav_file, df_json, target_expiry_index=0, strike_bhav_file
         # --- Merge Previous Day Bhavcopy for %P ---
         if prev_bhav_file and os.path.exists(prev_bhav_file):
             try:
-                df_prev = pd.read_csv(prev_bhav_file)
+                df_prev = pd.read_csv(prev_bhav_file, usecols=lambda c: c in _FO_USECOLS)
                 opts_prev = df_prev[df_prev['OptnTp'].isin(['CE', 'PE'])].copy()
                 opts_prev['XpryDt'] = pd.to_datetime(opts_prev['XpryDt']).dt.normalize()
                 opts_prev = opts_prev[['TckrSymb', 'XpryDt', 'StrkPric', 'OptnTp', 'ClsPric']]
@@ -1325,10 +1392,27 @@ def process_bhavcopy(bhav_file, df_json, target_expiry_index=0, strike_bhav_file
         st.error(f"Error processing Bhavcopy: {e}")
         return pd.DataFrame(), None, []
 
-def process_cm_bhavcopy(cm_bhav_file, df_fo_json, df_eq_json, prev_cm_file=None):
+def process_bhavcopy(bhav_file, df_json, target_expiry_index=0, strike_bhav_file=None, prev_bhav_file=None):
+    return _process_bhavcopy_cached(
+        _file_sig(bhav_file),
+        _file_sig(strike_bhav_file),
+        _file_sig(prev_bhav_file),
+        _file_sig(NSE_JSON_PATH),
+        df_json,
+        int(target_expiry_index),
+    )
+
+@st.cache_data(show_spinner=False)
+def _process_cm_bhavcopy_cached(cm_sig, prev_cm_sig, nse_sig, _df_fo_json, _df_eq_json):
     """Aggregate NSE CM Reference Bhavcopy for H/C/L and merge Previous Day CM Bhavcopy for %P."""
+    if not cm_sig:
+        return pd.DataFrame()
+    cm_bhav_file = cm_sig[0]
+    prev_cm_file = prev_cm_sig[0] if prev_cm_sig else None
+    df_fo_json = _df_fo_json
+    df_eq_json = _df_eq_json
     try:
-        df_cm = pd.read_csv(cm_bhav_file)
+        df_cm = pd.read_csv(cm_bhav_file, usecols=lambda c: c in _CM_USECOLS)
         required_cols = ['TckrSymb', 'SctySrs', 'ClsPric', 'HghPric', 'LwPric', 'LastPric', 'PrvsClsgPric']
         if not all(col in df_cm.columns for col in required_cols):
             st.error(f"CM Bhavcopy missing required columns: {required_cols}")
@@ -1388,7 +1472,7 @@ def process_cm_bhavcopy(cm_bhav_file, df_fo_json, df_eq_json, prev_cm_file=None)
         # Override PrevClose with dedicated Previous Day CM Bhavcopy ClsPric for %P when provided
         if prev_cm_file and os.path.exists(prev_cm_file):
             try:
-                df_cm_prev = pd.read_csv(prev_cm_file)
+                df_cm_prev = pd.read_csv(prev_cm_file, usecols=lambda c: c in _CM_USECOLS)
                 if all(c in df_cm_prev.columns for c in ['TckrSymb', 'SctySrs', 'ClsPric']):
                     eq_prev = df_cm_prev[df_cm_prev['SctySrs'].astype(str).str.strip() == 'EQ'].copy()
                     eq_prev['TckrSymb'] = eq_prev['TckrSymb'].astype(str).str.strip()
@@ -1412,6 +1496,15 @@ def process_cm_bhavcopy(cm_bhav_file, df_fo_json, df_eq_json, prev_cm_file=None)
     except Exception as e:
         st.error(f"Error processing CM Bhavcopy: {e}")
         return pd.DataFrame()
+
+def process_cm_bhavcopy(cm_bhav_file, df_fo_json, df_eq_json, prev_cm_file=None):
+    return _process_cm_bhavcopy_cached(
+        _file_sig(cm_bhav_file),
+        _file_sig(prev_cm_file),
+        _file_sig(NSE_JSON_PATH),
+        df_fo_json,
+        df_eq_json,
+    )
 
 ALICEBLUE_BASE_URL = "https://a3.aliceblueonline.com"
 ALICEBLUE_LOGIN_URL_TEMPLATE = "https://ant.aliceblueonline.com/?appcode={app_code}"
@@ -1691,6 +1784,695 @@ def fetch_ltp(instrument_keys, access_token, provider="Upstox", client_id="", ws
 
     return results
 
+# =====================================================================
+# OHLCV CANDLE CACHE, RESAMPLER & MULTI-BROKER FETCH (HOVER CHARTS)
+# =====================================================================
+_APP_DIR = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
+CANDLE_CACHE_DIR = os.path.join("data", "candle_cache")
+_SIBLING_CANDLE_DIRS = [
+    d for d in (
+        os.path.normpath(os.path.join(_APP_DIR, "..", "Q-Trendfilter", "data", "candle_cache")),
+        os.path.normpath(os.path.join(_APP_DIR, "..", "JSTT-Scanner", "data", "candle_cache")),
+    )
+    if os.path.isdir(d)
+]
+_OHLCV_COLS = ["timestamp", "open", "high", "low", "close", "volume"]
+
+def _candle_cache_path(provider, scan_tf, key, base_dir=CANDLE_CACHE_DIR):
+    safe_key = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(key))
+    sub = os.path.join(base_dir, str(provider).lower(), str(scan_tf))
+    return os.path.join(sub, f"{safe_key}.pkl")
+
+def _last_expected_trading_date_str(now_ist):
+    d = now_ist.date()
+    hm = (now_ist.hour, now_ist.minute)
+    if d.weekday() == 5:
+        d = d - timedelta(days=1)
+    elif d.weekday() == 6:
+        d = d - timedelta(days=2)
+    elif d.weekday() == 0 and hm < (9, 15):
+        d = d - timedelta(days=3)
+    elif hm < (9, 15):
+        d = d - timedelta(days=1)
+    return d.strftime("%Y-%m-%d")
+
+def _unwrap_candle_payload(obj, now_ist, expected_date, today_str, hm):
+    """Normalize both JSTT DataFrame pickles and Q-Trendfilter dict pickles cleanly."""
+    if isinstance(obj, dict):
+        if bool(obj.get("empty", False)):
+            saved_at = float(obj.get("saved_at", 0.0) or 0.0)
+            if saved_at > 0:
+                saved_ist = datetime.fromtimestamp(saved_at, IST)
+                closed_now = (now_ist.weekday() >= 5) or hm < (9, 15) or hm >= (15, 40)
+                if closed_now and saved_ist.strftime("%Y-%m-%d") >= expected_date:
+                    return pd.DataFrame(columns=_OHLCV_COLS), True
+                if not closed_now and saved_ist.strftime("%Y-%m-%d") == today_str and (now_ist.timestamp() - saved_at) < 900:
+                    return pd.DataFrame(columns=_OHLCV_COLS), True
+            return None, False
+        df = obj.get("df")
+        saved_at = float(obj.get("saved_at", 0.0) or 0.0)
+        saved_lb = int(obj.get("lookback", 0) or 0)
+        mtime_ist = datetime.fromtimestamp(saved_at, IST) if saved_at > 0 else None
+    else:
+        df = obj
+        saved_lb = 999
+        mtime_ist = None
+
+    if df is None or not isinstance(df, pd.DataFrame) or df.empty:
+        return None, False
+    if "timestamp" not in df.columns and isinstance(df.index, pd.DatetimeIndex):
+        df = df.reset_index().rename(columns={df.index.name or "index": "timestamp"})
+    if "timestamp" not in df.columns:
+        return None, False
+    return (df, saved_lb, mtime_ist), False
+
+def _load_disk_candle_status(provider, scan_tf, key, min_lookback_days=14, allow_stale=False):
+    """Load cached OHLCV DataFrame across local & sibling caches, returning (df, status: fresh|delta|miss)."""
+    now_ist = get_ist_now()
+    exp_date = _last_expected_trading_date_str(now_ist)
+    today_str = now_ist.strftime("%Y-%m-%d")
+    hm = (now_ist.hour, now_ist.minute)
+    closed_now = (now_ist.weekday() >= 5) or hm < (9, 15) or hm >= (15, 40)
+
+    candidates = [_candle_cache_path(provider, scan_tf, key, CANDLE_CACHE_DIR)]
+    for sib_dir in _SIBLING_CANDLE_DIRS:
+        candidates.append(_candle_cache_path(provider, scan_tf, key, sib_dir))
+
+    stale_candidate = None
+    delta_candidate = None
+    for path in candidates:
+        if not os.path.exists(path):
+            continue
+        try:
+            file_mtime_ist = datetime.fromtimestamp(os.path.getmtime(path), IST)
+            with open(path, "rb") as fh:
+                obj = pickle.load(fh)
+            unwrapped, is_empty_fresh = _unwrap_candle_payload(obj, now_ist, exp_date, today_str, hm)
+            if is_empty_fresh:
+                return unwrapped, "fresh"
+            if unwrapped is None:
+                continue
+            df, saved_lb, payload_mtime_ist = unwrapped
+            mtime_ist = payload_mtime_ist or file_mtime_ist
+            if allow_stale:
+                return df, "fresh"
+            if saved_lb < max(10, int(min_lookback_days) - 4):
+                stale_candidate = stale_candidate or df
+                continue
+
+            latest_ts = pd.to_datetime(df["timestamp"].iloc[-1])
+            if latest_ts.tzinfo is None:
+                latest_ts = latest_ts.tz_localize(IST)
+            else:
+                latest_ts = latest_ts.tz_convert(IST)
+            first_ts = pd.to_datetime(df["timestamp"].iloc[0])
+            if first_ts.tzinfo is None:
+                first_ts = first_ts.tz_localize(IST)
+            else:
+                first_ts = first_ts.tz_convert(IST)
+
+            span_days = (now_ist.date() - first_ts.date()).days
+            if span_days < max(7, min_lookback_days - 5):
+                stale_candidate = stale_candidate or df
+                continue
+
+            latest_date = latest_ts.strftime("%Y-%m-%d")
+            saved_date = mtime_ist.strftime("%Y-%m-%d")
+            if closed_now:
+                if latest_date >= exp_date and (saved_date > exp_date or (saved_date == exp_date and ((mtime_ist.hour, mtime_ist.minute) >= (15, 31) or now_ist.date() > mtime_ist.date()))):
+                    return df, "fresh"
+                if (now_ist - mtime_ist).total_seconds() <= 480:
+                    return df, "fresh"
+                delta_candidate = delta_candidate or df
+                continue
+
+            # Market is open now: check if recently updated (<= 8m) else mark delta-refreshable
+            if (now_ist - mtime_ist).total_seconds() <= 480 and latest_date >= exp_date:
+                return df, "fresh"
+            prev_td = (now_ist.date() - timedelta(days=3 if now_ist.weekday() == 0 else 1)).strftime("%Y-%m-%d")
+            if saved_date == today_str or saved_date >= prev_td or latest_date >= prev_td:
+                delta_candidate = delta_candidate or df
+                continue
+            stale_candidate = stale_candidate or df
+        except Exception:
+            continue
+
+    if allow_stale:
+        return stale_candidate, ("fresh" if stale_candidate is not None else "miss")
+    if delta_candidate is not None:
+        return delta_candidate, "delta"
+    return None, "miss"
+
+def _load_disk_candle(provider, scan_tf, key, min_lookback_days=14, allow_stale=False):
+    """Load cached OHLCV DataFrame from local or sibling Q-Trend/JSTT candle caches if fresh."""
+    df, status = _load_disk_candle_status(provider, scan_tf, key, min_lookback_days=min_lookback_days, allow_stale=allow_stale)
+    if status == "fresh" and df is not None and not df.empty:
+        return df
+    return None
+
+def _save_disk_candle(provider, scan_tf, key, df):
+    if df is None or df.empty:
+        return
+    try:
+        path = _candle_cache_path(provider, scan_tf, key)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp_path = f"{path}.{os.getpid()}.{time.monotonic_ns()}.tmp"
+        with open(tmp_path, "wb") as fh:
+            pickle.dump(df, fh, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp_path, path)
+    except Exception:
+        pass
+
+def resample_ohlcv(df, target_tf):
+    """Resample IST OHLCV candles aligned to 09:15 IST session open."""
+    if df is None or df.empty:
+        return pd.DataFrame(columns=_OHLCV_COLS)
+
+    out = df.copy()
+    if "volume" not in out.columns:
+        out["volume"] = 0.0
+    out["volume"] = pd.to_numeric(out["volume"], errors="coerce").fillna(0.0)
+    ts = pd.to_datetime(out["timestamp"])
+    if ts.dt.tz is None:
+        ts = ts.dt.tz_localize(IST)
+    else:
+        ts = ts.dt.tz_convert(IST)
+    out["timestamp"] = ts
+    out = out.sort_values("timestamp").drop_duplicates(subset=["timestamp"], keep="last").set_index("timestamp")
+
+    tf_u = str(target_tf).upper().strip()
+    if tf_u in ("D", "1D"):
+        res = out.resample("1D").agg({
+            "open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"
+        }).dropna(subset=["open", "high", "low", "close"])
+        return res.reset_index()[_OHLCV_COLS]
+
+    hhmm = out.index.hour * 100 + out.index.minute
+    out = out[(hhmm >= 915) & (hhmm <= 1529)]
+    if out.empty:
+        return pd.DataFrame(columns=_OHLCV_COLS)
+
+    tf_min = int(tf_u)
+    if tf_min == 1:
+        return out.reset_index()[_OHLCV_COLS]
+
+    parts = []
+    for _, day_df in out.groupby(out.index.date):
+        base = day_df.index[0].replace(hour=9, minute=15, second=0, microsecond=0)
+        elapsed_min = ((day_df.index - base).total_seconds() // 60).astype(int)
+        bucket = (elapsed_min // tf_min) * tf_min
+        bucket_ts = base + pd.to_timedelta(bucket, unit="m")
+        grouped = day_df.assign(_b=bucket_ts).groupby("_b").agg({
+            "open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"
+        })
+        grouped.index.name = "timestamp"
+        parts.append(grouped)
+
+    if not parts:
+        return pd.DataFrame(columns=_OHLCV_COLS)
+    return pd.concat(parts).sort_index().reset_index()[_OHLCV_COLS]
+
+def _http_get_with_retry(session, url, headers=None, timeout=10):
+    """GET with brief backoff on HTTP 429 rate-limits."""
+    for attempt in range(3):
+        res = session.get(url, headers=headers, timeout=timeout)
+        if res.status_code != 429:
+            return res
+        time.sleep(0.35 * (attempt + 1))
+    return res
+
+def _filter_intraday_session(df, tf_label):
+    """Keep strictly regular NSE intraday candles (09:15-15:29 IST), excluding 15:30 closing ticks."""
+    if df is None or df.empty or str(tf_label).upper().strip() in ("D", "1D"):
+        return df
+    ts = pd.to_datetime(df["timestamp"])
+    if ts.dt.tz is None:
+        ts = ts.dt.tz_localize(IST)
+    else:
+        ts = ts.dt.tz_convert(IST)
+    hhmm = ts.dt.hour * 100 + ts.dt.minute
+    out = df[(hhmm >= 915) & (hhmm <= 1529)].copy()
+    if out.empty:
+        return pd.DataFrame(columns=_OHLCV_COLS)
+    out["timestamp"] = ts.loc[out.index]
+    return out.sort_values("timestamp").drop_duplicates(subset=["timestamp"], keep="last").reset_index(drop=True)[_OHLCV_COLS]
+
+def _hover_lookback_days(scan_tf):
+    """Return calendar lookback days needed to span Previous Week + Current Week for Previous Levels."""
+    tf_u = str(scan_tf).upper().strip()
+    if tf_u in ("D", "1D"):
+        return 190
+    if tf_u in ("120", "240"):
+        return 60
+    if tf_u in ("30", "60"):
+        return 35
+    if tf_u in ("1", "2", "3"):
+        return 12
+    return 18
+
+def fetch_candles_upstox(instrument_key, scan_tf, access_token, lookback_days=18, session=None, intraday_only=False):
+    """Fetch OHLCV candles from Upstox v3 historical + intraday endpoints (supports all TFs + delta mode)."""
+    if not access_token or not instrument_key:
+        return pd.DataFrame(columns=_OHLCV_COLS)
+
+    tf_u = str(scan_tf).upper().strip()
+    unit_map = {
+        "1": ("minutes", "1"),
+        "2": ("minutes", "2"),
+        "3": ("minutes", "3"),
+        "5": ("minutes", "5"),
+        "10": ("minutes", "10"),
+        "15": ("minutes", "15"),
+        "30": ("minutes", "30"),
+        "60": ("hours", "1"),
+        "120": ("hours", "1"),
+        "240": ("hours", "1"),
+        "D": ("days", "1"),
+        "1D": ("days", "1"),
+    }
+    unit, interval = unit_map.get(tf_u, ("minutes", "15"))
+
+    now_ist = get_ist_now()
+    to_date = now_ist.strftime("%Y-%m-%d")
+    from_date = (now_ist - timedelta(days=int(lookback_days))).strftime("%Y-%m-%d")
+    encoded_key = quote(str(instrument_key).strip(), safe="")
+    headers = {"Accept": "application/json", "Authorization": f"Bearer {access_token}"}
+
+    own_session = session is None
+    if own_session:
+        session = requests.Session()
+
+    rows = []
+    is_closed = (now_ist.weekday() >= 5) or (now_ist.hour, now_ist.minute) < (9, 15)
+    try:
+        intraday_url = f"https://api.upstox.com/v3/historical-candle/intraday/{encoded_key}/{unit}/{interval}"
+        if intraday_only and tf_u not in ("D", "1D"):
+            urls = [intraday_url]
+        else:
+            urls = [f"https://api.upstox.com/v3/historical-candle/{encoded_key}/{unit}/{interval}/{to_date}/{from_date}"]
+            if not is_closed:
+                urls.append(intraday_url)
+        for url in urls:
+            try:
+                res = _http_get_with_retry(session, url, headers=headers, timeout=12)
+                if res.status_code == 200:
+                    payload = res.json()
+                    candles = payload.get("data", {}).get("candles", [])
+                    for c in candles:
+                        if len(c) >= 5:
+                            rows.append((c[0], c[1], c[2], c[3], c[4], c[5] if len(c) > 5 else 0.0))
+            except Exception:
+                pass
+    finally:
+        if own_session:
+            session.close()
+
+    if not rows:
+        return pd.DataFrame(columns=_OHLCV_COLS)
+
+    df = pd.DataFrame(rows, columns=_OHLCV_COLS)
+    df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
+    for col in ("open", "high", "low", "close", "volume"):
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+    df = df.dropna(subset=["timestamp", "open", "high", "low", "close"])
+    if df.empty:
+        return pd.DataFrame(columns=_OHLCV_COLS)
+    if df["timestamp"].dt.tz is None:
+        df["timestamp"] = df["timestamp"].dt.tz_localize(IST)
+    else:
+        df["timestamp"] = df["timestamp"].dt.tz_convert(IST)
+    out = df.sort_values("timestamp").drop_duplicates(subset=["timestamp"], keep="last").reset_index(drop=True)[_OHLCV_COLS]
+    if tf_u in ("120", "240"):
+        return resample_ohlcv(out, tf_u)
+    return _filter_intraday_session(out, scan_tf)
+
+def fetch_candles_definedge(broker_key, scan_tf, access_token, lookback_days=18, session=None):
+    """Fetch OHLCV candles from Definedge SDS history endpoint with vectorized CSV parse."""
+    if not access_token or not broker_key or "|" not in broker_key:
+        return pd.DataFrame(columns=_OHLCV_COLS)
+
+    exch, token_str = broker_key.split("|", 1)
+    tf_u = str(scan_tf).upper().strip()
+    sds_tf = "day" if tf_u in ("D", "1D") else "minute"
+    now_ist = get_ist_now()
+
+    chunk_days = 190 if sds_tf == "day" else 20
+    windows = []
+    cur_end = now_ist
+    start_limit = now_ist - timedelta(days=int(lookback_days))
+    while cur_end > start_limit:
+        cur_start = max(start_limit, cur_end - timedelta(days=chunk_days))
+        windows.append((cur_start, cur_end))
+        cur_end = cur_start
+
+    headers = {"Authorization": access_token}
+    own_session = session is None
+    if own_session:
+        session = requests.Session()
+
+    frames = []
+    dt_fmt = "%d%m%Y" if sds_tf == "day" else "%d%m%Y%H%M"
+    dt_len = 8 if sds_tf == "day" else 12
+    try:
+        for w_start, w_end in reversed(windows):
+            from_str = w_start.strftime("%d%m%Y%H%M")
+            to_str = w_end.strftime("%d%m%Y%H%M")
+            url = f"https://data.definedgesecurities.com/sds/history/{exch}/{token_str}/{sds_tf}/{from_str}/{to_str}"
+            try:
+                res = _http_get_with_retry(session, url, headers=headers, timeout=12)
+                if res.status_code != 200 or not res.text or not res.text.strip():
+                    continue
+                chunk_df = pd.read_csv(io.StringIO(res.text.strip()), header=None, skip_blank_lines=True)
+                if chunk_df.shape[1] < 5:
+                    continue
+                raw_ts = chunk_df.iloc[:, 0].astype(str).str.strip().str.slice(0, dt_len)
+                parsed_ts = pd.to_datetime(raw_ts, format=dt_fmt, errors="coerce")
+                part = pd.DataFrame({
+                    "timestamp": parsed_ts,
+                    "open": pd.to_numeric(chunk_df.iloc[:, 1], errors="coerce"),
+                    "high": pd.to_numeric(chunk_df.iloc[:, 2], errors="coerce"),
+                    "low": pd.to_numeric(chunk_df.iloc[:, 3], errors="coerce"),
+                    "close": pd.to_numeric(chunk_df.iloc[:, 4], errors="coerce"),
+                    "volume": pd.to_numeric(chunk_df.iloc[:, 5], errors="coerce").fillna(0.0) if chunk_df.shape[1] > 5 else 0.0,
+                }).dropna(subset=["timestamp", "open", "high", "low", "close"])
+                if not part.empty:
+                    part["timestamp"] = part["timestamp"].dt.tz_localize(IST)
+                    frames.append(part)
+            except Exception:
+                pass
+    finally:
+        if own_session:
+            session.close()
+
+    if not frames:
+        return pd.DataFrame(columns=_OHLCV_COLS)
+
+    raw_df = pd.concat(frames, ignore_index=True)
+    return resample_ohlcv(raw_df, "D" if sds_tf == "day" else scan_tf)
+
+def fetch_candles_aliceblue(broker_key, scan_tf, user_session, lookback_days=18, session=None):
+    """Fetch OHLCV candles from AliceBlue ChartAPIService/chart/history."""
+    if not user_session or not broker_key or "|" not in broker_key:
+        return pd.DataFrame(columns=_OHLCV_COLS)
+
+    exch, token_str = broker_key.split("|", 1)
+    tf_u = str(scan_tf).upper().strip()
+    now_ist = get_ist_now()
+    from_ist = now_ist - timedelta(days=int(lookback_days))
+    res_map = {
+        "1": "1", "2": "1", "3": "3", "5": "5", "10": "5",
+        "15": "15", "30": "30", "60": "60", "120": "60", "240": "60",
+        "D": "D", "1D": "D",
+    }
+    resolution = res_map.get(tf_u, "15")
+
+    url = f"{ALICEBLUE_BASE_URL}/open-api/od/ChartAPIService/chart/history"
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {user_session}",
+    }
+    payload = {
+        "token": token_str,
+        "exchange": exch,
+        "from": str(int(from_ist.timestamp() * 1000)),
+        "to": str(int(now_ist.timestamp() * 1000)),
+        "resolution": resolution,
+    }
+
+    own_session = session is None
+    if own_session:
+        session = requests.Session()
+
+    rows = []
+    try:
+        res = session.post(url, headers=headers, json=payload, timeout=12)
+        if res.status_code == 200:
+            data = res.json()
+            items = data.get("result") or data.get("data") or []
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                t_raw = item.get("time", item.get("t", item.get("timestamp")))
+                if t_raw is None:
+                    continue
+                try:
+                    t_num = float(t_raw)
+                    dt_val = datetime.fromtimestamp(t_num / 1000.0 if t_num > 1e12 else t_num, tz=IST)
+                    rows.append((
+                        dt_val,
+                        float(item.get("open", item.get("o", 0.0))),
+                        float(item.get("high", item.get("h", 0.0))),
+                        float(item.get("low", item.get("l", 0.0))),
+                        float(item.get("close", item.get("c", 0.0))),
+                        float(item.get("volume", item.get("v", 0.0)) or 0.0),
+                    ))
+                except Exception:
+                    continue
+    except Exception:
+        pass
+    finally:
+        if own_session:
+            session.close()
+
+    if not rows:
+        return pd.DataFrame(columns=_OHLCV_COLS)
+
+    raw_df = pd.DataFrame(rows, columns=_OHLCV_COLS)
+    out = raw_df.sort_values("timestamp").drop_duplicates(subset=["timestamp"], keep="last").reset_index(drop=True)
+    if tf_u in ("2", "10", "120", "240"):
+        return resample_ohlcv(out, tf_u)
+    return _filter_intraday_session(out, scan_tf)
+
+def fetch_candles_batch(instrument_keys, scan_tf, access_token, provider="Definedge", key_map=None, progress_cb=None):
+    """Fetch OHLCV candles concurrently with Q-Trend delta refresh + shared Q-Trend/JSTT disk cache."""
+    unique_keys = [k for k in dict.fromkeys(instrument_keys) if k]
+    if not unique_keys:
+        return {}
+
+    lookback_days = _hover_lookback_days(scan_tf)
+    results = {}
+    to_fetch = []
+    delta_hist = {}
+
+    for k in unique_keys:
+        allow_stale = not bool(access_token)
+        cached_df, status = _load_disk_candle_status(provider, scan_tf, k, min_lookback_days=lookback_days, allow_stale=allow_stale)
+        if status == "fresh" and cached_df is not None:
+            if not cached_df.empty:
+                results[k] = cached_df
+        elif access_token:
+            if status == "delta" and cached_df is not None and not cached_df.empty:
+                delta_hist[k] = cached_df
+            to_fetch.append(k)
+
+    if progress_cb and not to_fetch:
+        progress_cb(len(unique_keys), len(unique_keys))
+        return results
+
+    if not to_fetch or not access_token:
+        return results
+
+    max_workers = 12 if provider == "Upstox" else 20
+    session = requests.Session()
+    adapter = HTTPAdapter(pool_connections=max_workers + 4, pool_maxsize=max_workers + 4)
+    session.mount("https://", adapter)
+
+    def _merge_delta(hist_df, new_df):
+        if hist_df is None or hist_df.empty:
+            return new_df
+        if new_df is None or new_df.empty:
+            return hist_df
+        comb = pd.concat([hist_df, new_df], ignore_index=True)
+        ts = pd.to_datetime(comb["timestamp"])
+        if ts.dt.tz is None:
+            ts = ts.dt.tz_localize(IST)
+        else:
+            ts = ts.dt.tz_convert(IST)
+        comb["timestamp"] = ts
+        return comb.sort_values("timestamp").drop_duplicates(subset=["timestamp"], keep="last").reset_index(drop=True)[_OHLCV_COLS]
+
+    def _fetch_one(orig_k):
+        hist_df = delta_hist.get(orig_k)
+        is_delta = hist_df is not None
+        lb = 2 if is_delta else lookback_days
+        if provider == "Upstox":
+            df_c = fetch_candles_upstox(orig_k, scan_tf, access_token, lookback_days=lb, session=session, intraday_only=is_delta)
+        elif provider == "AliceBlue":
+            bk = _normalize_broker_token_key(orig_k, key_map=key_map)
+            df_c = fetch_candles_aliceblue(bk, scan_tf, access_token, lookback_days=lb, session=session)
+        else:
+            bk = _normalize_broker_token_key(orig_k, key_map=key_map)
+            df_c = fetch_candles_definedge(bk, scan_tf, access_token, lookback_days=lb, session=session)
+        merged = _merge_delta(hist_df, df_c)
+        if merged is not None and not merged.empty:
+            _save_disk_candle(provider, scan_tf, orig_k, merged)
+            return orig_k, merged
+        stale_df, _ = _load_disk_candle_status(provider, scan_tf, orig_k, min_lookback_days=lookback_days, allow_stale=True)
+        return orig_k, stale_df
+
+    done_cnt = len(results)
+    total_cnt = len(unique_keys)
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futs = [executor.submit(_fetch_one, k) for k in to_fetch]
+            for fut in concurrent.futures.as_completed(futs):
+                done_cnt += 1
+                try:
+                    ok_k, ok_df = fut.result()
+                    if ok_df is not None and not ok_df.empty:
+                        results[ok_k] = ok_df
+                except Exception:
+                    pass
+                if progress_cb:
+                    progress_cb(done_cnt, total_cnt)
+    finally:
+        session.close()
+
+    return results
+
+def build_prev_levels_chart_payload(
+    df_c,
+    sym_label,
+    ltp_val=0.0,
+    pct_val=0.0,
+    ref_h=0.0,
+    ref_m=0.0,
+    ref_c=0.0,
+    ref_l=0.0,
+    prev_close=0.0,
+    tf_label="15",
+    max_bars=200,
+):
+    """Build Previous Levels (1W PH/PM/PC/PL) hover chart payload matching TradingView sample."""
+    if df_c is None or df_c.empty:
+        return None
+
+    work = df_c.copy()
+    ts = pd.to_datetime(work["timestamp"])
+    if ts.dt.tz is None:
+        ts = ts.dt.tz_localize(IST)
+    else:
+        ts = ts.dt.tz_convert(IST)
+    work["timestamp"] = ts
+    work = work.sort_values("timestamp").drop_duplicates(subset=["timestamp"], keep="last").reset_index(drop=True)
+    if str(tf_label).upper().strip() not in ("D", "1D"):
+        work = _filter_intraday_session(work, tf_label)
+        if work.empty:
+            return None
+
+    now_ist = get_ist_now()
+    # Patch latest candle during active IST trading hours with live LTP
+    try:
+        live_ltp = float(ltp_val or 0.0)
+    except (TypeError, ValueError):
+        live_ltp = 0.0
+    if live_ltp > 0:
+        last_ts = work["timestamp"].iloc[-1]
+        if last_ts.date() == now_ist.date() and (9, 15) <= (now_ist.hour, now_ist.minute) <= (15, 35):
+            idx_last = work.index[-1]
+            work.at[idx_last, "close"] = live_ltp
+            work.at[idx_last, "high"] = max(float(work.at[idx_last, "high"]), live_ltp)
+            work.at[idx_last, "low"] = min(float(work.at[idx_last, "low"]), live_ltp)
+
+    # Identify previous completed ISO week from full OHLC series (using current IST week as anchor
+    # so illiquid contracts whose last bar was last week still resolve their exact 1W OHLC)
+    iso = work["timestamp"].dt.isocalendar()
+    yw_pairs = list(zip(iso["year"].astype(int), iso["week"].astype(int)))
+    now_iso = now_ist.isocalendar()
+    anchor_yw = max((int(now_iso.year), int(now_iso.week)), yw_pairs[-1])
+    prev_yws = sorted({yw for yw in yw_pairs if yw < anchor_yw})
+    prev_yw = prev_yws[-1] if prev_yws else None
+
+    cand_ph = 0.0
+    cand_pl = 0.0
+    cand_pc = 0.0
+    h_ts = None
+    l_ts = None
+    pm_ts = None
+    c_ts = None
+
+    if prev_yw is not None:
+        prev_pos = [i for i, yw in enumerate(yw_pairs) if yw == prev_yw]
+        if prev_pos:
+            sub = work.iloc[prev_pos]
+            cand_ph = float(sub["high"].max())
+            cand_pl = float(sub["low"].min())
+            cand_pc = float(sub["close"].iloc[-1])
+            pm_ts = sub["timestamp"].iloc[0]
+            c_ts = sub["timestamp"].iloc[-1]
+            h_ts = sub["timestamp"].loc[int(sub["high"].idxmax())]
+            l_ts = sub["timestamp"].loc[int(sub["low"].idxmin())]
+
+    # Trim display window (200 bars on 15m = ~8 full trading days: full Previous Week + Current Week)
+    max_bars = max(35, min(260, int(max_bars or 200)))
+    if len(work) > max_bars:
+        work = work.iloc[-max_bars:].reset_index(drop=True)
+
+    # Map level start timestamps onto trimmed display window (clamp to 0 if bar precedes window)
+    ts_list = work["timestamp"].tolist()
+    def _ts_to_idx(target_ts):
+        if target_ts is None or not ts_list:
+            return 0
+        for idx_i, tv in enumerate(ts_list):
+            if tv >= target_ts:
+                return idx_i
+        return len(ts_list) - 1
+
+    h_idx = _ts_to_idx(h_ts)
+    pm_idx = _ts_to_idx(pm_ts)
+    c_idx = _ts_to_idx(c_ts)
+    l_idx = _ts_to_idx(l_ts)
+
+    # Use actual 1W OHLC levels from candles (exact TradingView 'Previous Levels 1W' behavior)
+    # Only fall back to valid (> 0) table values if previous week had no bars in candle history
+    if cand_ph > 0 and cand_pl > 0:
+        ph_val = round(cand_ph, 2)
+        pl_val = round(cand_pl, 2)
+        pc_val = round(cand_pc, 2)
+        pm_val = round((cand_ph + cand_pl) / 2.0, 2)
+    else:
+        ph_val = round(float(ref_h), 2) if (ref_h and float(ref_h) > 0) else 0.0
+        pl_val = round(float(ref_l), 2) if (ref_l and float(ref_l) > 0) else 0.0
+        pc_val = round(float(ref_c), 2) if (ref_c and float(ref_c) > 0) else 0.0
+        pm_val = round((ph_val + pl_val) / 2.0, 2) if (ph_val > 0 and pl_val > 0) else 0.0
+
+    bars = []
+    prev_day_key = None
+    for row in work.itertuples(index=False):
+        t_val = row.timestamp
+        d_key = (t_val.year, t_val.month, t_val.day)
+        day_lbl = str(t_val.day) if (prev_day_key is None or d_key != prev_day_key) else ""
+        prev_day_key = d_key
+        bars.append([
+            t_val.strftime("%H:%M") if str(tf_label).upper() not in ("D", "1D") else t_val.strftime("%d %b"),
+            day_lbl,
+            round(float(row.open), 2),
+            round(float(row.high), 2),
+            round(float(row.low), 2),
+            round(float(row.close), 2),
+        ])
+
+    disp_ltp = round(live_ltp if live_ltp > 0 else float(work["close"].iloc[-1]), 2)
+    tf_s = "1D" if str(tf_label).upper() in ("D", "1D") else f"{tf_label}m"
+    return {
+        "sym": str(sym_label),
+        "tf": str(tf_label),
+        "tf_s": tf_s,
+        "ltp": disp_ltp,
+        "pct": round(float(pct_val or 0.0), 2),
+        "pc_day": round(float(prev_close or 0.0), 2),
+        "ph": ph_val,
+        "pm": pm_val,
+        "pc": pc_val,
+        "pl": pl_val,
+        "h_idx": int(h_idx),
+        "pm_idx": int(pm_idx),
+        "c_idx": int(c_idx),
+        "l_idx": int(l_idx),
+        "bars": bars,
+    }
+
 DEFAULT_FILTERS = {
     "search": "",
     "filter_metric": "%C",
@@ -1706,8 +2488,12 @@ DEFAULT_FILTERS = {
     "color": "On",
     "layout": "↔️ Split",
     "chk_tv": True,
-    "chk_tp": True,
-    "chk_broker": True,
+    "chk_tp": False,
+    "chk_broker": False,
+    "hc_enabled": True,
+    "hc_tf": "15",
+    "hc_bars": 200,
+    "hc_width": 720,
 }
 
 ZONE_KPI_SPECS = [
@@ -1744,7 +2530,7 @@ def _get_zone_mask(df, zone_name):
         return (df['ltp'] >= lo) & (df['ltp'] <= hi)
     return pd.Series(True, index=df.index)
 
-def _render_side_section(title_html, opt_type, count_cls, df_side, display_cols, color_hcl_fn, color_p_fn, color_m_fn, format_dict, theme):
+def _render_side_section(title_html, opt_type, count_cls, df_side, display_cols, color_hcl_fn, color_p_fn, color_m_fn, format_dict, theme, charts_map=None, chart_width=720):
     """Render a CE, PE, or Spot header card with timestamped CSV download button and table."""
     dl_timestamp = get_ist_now().strftime('%Y-%m-%d_%H-%M-%S')
     file_name = f"{opt_type}_{dl_timestamp}.csv"
@@ -1768,14 +2554,25 @@ def _render_side_section(title_html, opt_type, count_cls, df_side, display_cols,
             disabled=df_side.empty,
             help=f"Download as {file_name}",
         )
-    _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, color_m_fn, format_dict, theme)
+    _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, color_m_fn, format_dict, theme, charts_map=charts_map, chart_width=chart_width)
 
-def _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, color_m_fn, format_dict, theme):
-    """Render a styled HTML table with TradingView right-click Open Chart & Copy Ticker menu."""
+def _chart_row_key(row_dict):
+    """Build a stable lookup key for matching table rows to hover chart payloads."""
+    ik = str(row_dict.get("instrument_key") or "").strip()
+    if ik:
+        return ik
+    sym = str(row_dict.get("Symbol") or "").strip()
+    ot = str(row_dict.get("OptionType") or "").strip()
+    sp = str(row_dict.get("StrikePrice") or "").strip()
+    return f"{sym}_{ot}_{sp}"
+
+def _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, color_m_fn, format_dict, theme, charts_map=None, chart_width=720):
+    """Render a styled HTML table with TradingView right-click menu and Previous Levels SVG hover chart."""
     if df_side.empty:
         st.info("No matching rows for the current filters.")
         return
 
+    charts_map = charts_map or {}
     disp = df_side[display_cols].copy()
     cols = list(disp.columns)
     num_cols = {c for c in ("StrikePrice", "Lot Size", "ltp", "%P", "H", "%H", "C", "%C", "M", "%M", "L", "%L", "Diff") if c in cols}
@@ -1826,9 +2623,15 @@ def _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, color_
         thead_cells.append(f'<th data-col="{ci}" data-type="{dtype}">{_esc(col)}</th>')
 
     records = disp.to_dict("records")
+    full_records = df_side.to_dict("records")
     sr_indices = disp.index.tolist()
     body_rows = []
-    for row_i, (sr_idx, row_vals) in enumerate(zip(sr_indices, records)):
+    active_charts = {}
+    for row_i, (sr_idx, row_vals, full_vals) in enumerate(zip(sr_indices, records, full_records)):
+        ck = _chart_row_key(full_vals)
+        has_chart = ck in charts_map
+        if has_chart:
+            active_charts[ck] = charts_map[ck]
         tds = [f'<td class="td-sr" data-val="{sr_idx}">{sr_idx}</td>']
         for col in cols:
             raw_v = row_vals[col]
@@ -1836,7 +2639,15 @@ def _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, color_
             sv = _esc(_sort_val(col, raw_v))
             st_css = style_cols[col][row_i]
             style_attr = f' style="{_esc(st_css)}"' if st_css else ""
-            if col == "Tradingview Scrip":
+            if col == "Symbol":
+                if has_chart:
+                    tds.append(
+                        f'<td class="td-sym has-chart" data-val="{sv}" data-ck="{_esc(ck)}"{style_attr}>'
+                        f'<span class="sym-hover">{txt}</span></td>'
+                    )
+                else:
+                    tds.append(f'<td class="td-sym" data-val="{sv}"{style_attr}>{txt}</td>')
+            elif col == "Tradingview Scrip":
                 tv_clean = str(raw_v or "").strip().rstrip(",").strip()
                 tv_attr = f' data-tv="{_esc(tv_clean)}"' if tv_clean else ""
                 tds.append(
@@ -1857,8 +2668,26 @@ def _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, color_
     sel_bg = "rgba(56, 189, 248, 0.24)" if is_dark else "rgba(37, 99, 235, 0.16)"
     anchor_col = "#38bdf8" if is_dark else "#2563eb"
     toast_bg = "#0ea5e9" if is_dark else "#1d4ed8"
-    tbl_max_h = min(1150, max(280, 44 + len(disp) * 35))
+    min_h_for_chart = 445 if active_charts else 280
+    tbl_max_h = min(1150, max(min_h_for_chart, 44 + len(disp) * 35))
     iframe_h = tbl_max_h + 10
+    charts_json = json.dumps(active_charts, separators=(",", ":")).replace("<", "\\u003c")
+    hc_bg = "#0f172a" if is_dark else "#ffffff"
+    hc_hdr_bg = "#1e293b" if is_dark else "#f8fafc"
+    hc_border = "#334155" if is_dark else "#cbd5e1"
+    hc_muted = "#94a3b8" if is_dark else "#475569"
+    hc_txt = "#e2e8f0" if is_dark else "#0f172a"
+    hc_grid = "rgba(148,163,184,0.12)" if is_dark else "rgba(15,23,42,0.065)"
+    hc_sess = "rgba(96,165,250,0.42)" if is_dark else "rgba(37,99,235,0.42)"
+    hc_bull_fill = "#0f172a" if is_dark else "#ffffff"
+    hc_bull_stroke = "#cbd5e1" if is_dark else "#1e293b"
+    hc_bear_fill = "#94a3b8" if is_dark else "#334155"
+    hc_pc_col = "#e2e8f0" if is_dark else "#0f0f0f"
+    hc_pc_bg = "rgba(226,232,240,0.18)" if is_dark else "rgba(15,23,42,0.12)"
+    hc_ltp_bg = "#e2e8f0" if is_dark else "#0f172a"
+    hc_ltp_txt = "#0f172a" if is_dark else "#ffffff"
+    hc_hl_bg = "#1e293b" if is_dark else "#e2e8f0"
+    hc_hl_txt = "#cbd5e1" if is_dark else "#1e293b"
 
     html_doc = f"""<!DOCTYPE html>
 <html>
@@ -1907,9 +2736,28 @@ def _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, color_
   table.of-tbl tbody td.cell-anchor {{ outline: 2px solid {anchor_col}; outline-offset: -2px; }}
   table.of-tbl tbody td.td-sr {{ opacity: 0.65; font-size: 12.5px; width: 38px; font-variant-numeric: tabular-nums; }}
   table.of-tbl tbody td.td-num {{ font-variant-numeric: tabular-nums; }}
+  table.of-tbl tbody td.td-sym.has-chart {{ cursor: pointer; }}
+  table.of-tbl tbody td.td-sym.has-chart .sym-hover {{
+    border-bottom: 1px dashed {"rgba(148,163,184,0.55)" if is_dark else "rgba(37,99,235,0.48)"};
+    padding-bottom: 1px;
+  }}
   table.of-tbl tbody td.td-tv {{ cursor: context-menu; }}
   th.sort-asc::after {{ content: " ▲"; font-size: 10px; opacity: 0.7; }}
   th.sort-desc::after {{ content: " ▼"; font-size: 10px; opacity: 0.7; }}
+  #hc-tip {{
+    position: fixed;
+    display: none;
+    z-index: 9999;
+    width: auto;
+    background: {hc_bg};
+    color: {hc_txt};
+    border: 1px solid {hc_border};
+    border-radius: 8px;
+    box-shadow: {"0 20px 50px rgba(0,0,0,0.68)" if is_dark else "0 16px 40px rgba(15,23,42,0.22)"};
+    overflow: hidden;
+    pointer-events: none;
+    padding: 0;
+  }}
   #copy-toast {{
     position: fixed; bottom: 12px; right: 14px; z-index: 10000; display: none;
     background: {toast_bg}; color: #fff; font-size: 12px; font-weight: 700;
@@ -1969,15 +2817,294 @@ def _render_option_table(df_side, display_cols, color_hcl_fn, color_p_fn, color_
     <tbody>{"".join(body_rows)}</tbody>
   </table>
 </div>
+<div id="hc-tip"></div>
 <div id="tv-ctx-menu"></div>
 <div id="copy-toast"></div>
 <script>
 (function() {{
+  const CHARTS = {charts_json};
+  const HC_THEME = {{
+    muted: "{hc_muted}",
+    txt: "{hc_txt}",
+    grid: "{hc_grid}",
+    sess: "{hc_sess}",
+    bullFill: "{hc_bull_fill}",
+    bullStroke: "{hc_bull_stroke}",
+    bearFill: "{hc_bear_fill}",
+    pcCol: "{hc_pc_col}",
+    pcBg: "{hc_pc_bg}",
+    ltpBg: "{hc_ltp_bg}",
+    ltpTxt: "{hc_ltp_txt}",
+    hlBg: "{hc_hl_bg}",
+    hlTxt: "{hc_hl_txt}",
+    phCol: "{"#60a5fa" if is_dark else "#2563eb"}",
+    phBg: "{"rgba(96,165,250,0.18)" if is_dark else "rgba(91,156,246,0.18)"}",
+    phLine: "#5b9cf6",
+    pmCol: "{"#cbd5e1" if is_dark else "#475569"}",
+    pmBg: "{"rgba(148,163,184,0.18)" if is_dark else "rgba(120,123,134,0.16)"}",
+    pmLine: "#787b86",
+    plCol: "{"#e9d5ff" if is_dark else "#9333ea"}",
+    plBg: "{"rgba(192,132,252,0.18)" if is_dark else "rgba(186,104,200,0.18)"}",
+    plLine: "#ba68c8",
+  }};
   const tbl = document.getElementById("oftbl");
   const tbody = tbl.querySelector("tbody");
   const toast = document.getElementById("copy-toast");
   const ctxMenu = document.getElementById("tv-ctx-menu");
-  let anchorPos = null, focusPos = null, isDragging = false, toastTimer = null;
+  const tip = document.getElementById("hc-tip");
+  let anchorPos = null, focusPos = null, isDragging = false, toastTimer = null, hideTimer = null, activeCk = null;
+
+  function fmtNum(v) {{
+    if (v === null || v === undefined || isNaN(v)) return "";
+    return Number(v).toLocaleString("en-IN", {{ minimumFractionDigits: 1, maximumFractionDigits: 2 }});
+  }}
+  function resolvePills(pills, yMinPx, yMaxPx, minGap) {{
+    const sorted = pills.slice().sort(function(a, b) {{ return a.rawY - b.rawY; }});
+    for (let i = 0; i < sorted.length; i++) {{
+      sorted[i].y = Math.max(yMinPx, Math.min(yMaxPx, sorted[i].rawY));
+      if (i > 0 && sorted[i].y - sorted[i - 1].y < minGap) {{
+        sorted[i].y = sorted[i - 1].y + minGap;
+      }}
+    }}
+    if (sorted.length && sorted[sorted.length - 1].y > yMaxPx) {{
+      sorted[sorted.length - 1].y = yMaxPx;
+      for (let i = sorted.length - 2; i >= 0; i--) {{
+        if (sorted[i + 1].y - sorted[i].y < minGap) {{
+          sorted[i].y = sorted[i + 1].y - minGap;
+        }}
+      }}
+    }}
+    return sorted;
+  }}
+  function renderChart(data) {{
+    if (!tip || !data || !data.bars || !data.bars.length) return;
+    const bars = data.bars;
+    const n = bars.length;
+    const W = Math.min({int(chart_width)}, Math.max(260, window.innerWidth - 16));
+    const hdrH = 40;
+    const xH = 19;
+    const targetPriceH = Math.max(240, Math.min(390, Math.round(W * 0.52)));
+    const priceH = Math.min(targetPriceH, Math.max(220, window.innerHeight - hdrH - xH - 18));
+    const H = hdrH + priceH + xH;
+    const padL = 6, rw = 90;
+    const plotW = W - padL - rw - 2;
+    const axX = padL + plotW;
+    const pyTop = hdrH + 6;
+    const pyBot = hdrH + priceH - 6;
+
+    // bars[i] = [timeStr, dayLbl, o, h, l, c]
+    let minL = Infinity, maxH = -Infinity;
+    for (let i = 0; i < n; i++) {{
+      if (bars[i][3] > maxH) maxH = bars[i][3];
+      if (bars[i][4] < minL) minL = bars[i][4];
+    }}
+    if (!isFinite(minL) || !isFinite(maxH)) return;
+    const cHigh = maxH, cLow = minL;
+    [data.ph, data.pm, data.pc, data.pl, data.ltp].forEach(function(lv) {{
+      if (lv > 0 && lv <= cHigh * 8 && lv >= cLow * 0.12) {{
+        if (lv > maxH) maxH = lv;
+        if (lv < minL) minL = lv;
+      }}
+    }});
+    if (maxH <= minL) maxH = minL + 1;
+    const padY = (maxH - minL) * 0.065;
+    const yMin = minL - padY;
+    const yMax = maxH + padY;
+    function py(v) {{
+      return pyTop + ((yMax - v) / (yMax - yMin)) * (pyBot - pyTop);
+    }}
+    const step = plotW / n;
+    function bx(idx) {{
+      return padL + (idx + 0.5) * step;
+    }}
+    const cw = Math.max(1.5, Math.min(8, step * 0.68));
+
+    const svgParts = [];
+    svgParts.push('<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="{hc_bg}"/>');
+
+    // Q-Trendfilter style integrated top SVG header (Symbol · TF · NSE + OHLC + %P, then Previous Levels)
+    const last = bars[n - 1];
+    const pctVal = Number(data.pct || 0);
+    const pctStr = (pctVal >= 0 ? "+" : "") + pctVal.toFixed(2) + "%";
+    const pctCol = pctVal >= 0 ? "#10b981" : "#ef4444";
+    svgParts.push(
+      '<text x="8" y="15" font-size="11" font-weight="700" fill="' + HC_THEME.txt + '">' +
+      escXml(data.sym) + ' · ' + escXml(data.tf_s || "15m") + ' · NSE ' +
+      '<tspan font-weight="500" font-size="9.6" fill="' + HC_THEME.muted + '"> O' + fmtNum(last[2]) + ' H' + fmtNum(last[3]) + ' L' + fmtNum(last[4]) + ' C' + fmtNum(last[5]) + '</tspan>' +
+      '<tspan font-weight="700" font-size="10" fill="' + pctCol + '">  ' + escXml(pctStr) + '</tspan></text>'
+    );
+    svgParts.push(
+      '<text x="8" y="31" font-size="9.6" font-weight="600" fill="' + HC_THEME.muted + '">Previous Levels (1W)  ' +
+      '<tspan fill="' + HC_THEME.phCol + '" font-weight="700">PH ' + escXml(fmtNum(data.ph)) + '</tspan>   ' +
+      '<tspan fill="' + HC_THEME.pmCol + '" font-weight="700">PM ' + escXml(fmtNum(data.pm)) + '</tspan>   ' +
+      '<tspan fill="' + HC_THEME.pcCol + '" font-weight="700">PC ' + escXml(fmtNum(data.pc)) + '</tspan>   ' +
+      '<tspan fill="' + HC_THEME.plCol + '" font-weight="700">PL ' + escXml(fmtNum(data.pl)) + '</tspan></text>'
+    );
+    svgParts.push('<line x1="0" y1="' + hdrH + '" x2="' + W + '" y2="' + hdrH + '" stroke="' + HC_THEME.grid + '" stroke-width="1"/>');
+
+    // Horizontal gridlines (defer Y-axis tick labels until after pill positions are resolved)
+    const gridSteps = 5;
+    const axisTicks = [];
+    for (let g = 0; g <= gridSteps; g++) {{
+      const val = yMin + ((yMax - yMin) * (g + 0.5)) / (gridSteps + 1);
+      const yy = py(val);
+      if (yy < pyTop + 2 || yy > pyBot - 2) continue;
+      svgParts.push('<line x1="' + padL + '" y1="' + yy.toFixed(1) + '" x2="' + axX + '" y2="' + yy.toFixed(1) + '" stroke="' + HC_THEME.grid + '" stroke-width="1"/>');
+      axisTicks.push({{ yy: yy, txt: fmtNum(val) }});
+    }}
+
+    // Q-Trendfilter style dotted vertical day dividers + bold day labels + midpoint 12:00 ticks
+    const xBase = H - xH;
+    const dayXs = [];
+    let lastDayX = -999;
+    for (let i = 0; i < n; i++) {{
+      if (bars[i][1]) {{
+        const x = bx(i);
+        dayXs.push(x);
+        if (i > 0) {{
+          svgParts.push('<line x1="' + x.toFixed(1) + '" y1="' + hdrH + '" x2="' + x.toFixed(1) + '" y2="' + xBase + '" stroke="' + HC_THEME.sess + '" stroke-width="1" stroke-dasharray="1.5 2.5"/>');
+        }}
+        if (x - lastDayX >= 18) {{
+          svgParts.push('<text x="' + x.toFixed(1) + '" y="' + (xBase + 13) + '" font-size="9.2" font-weight="800" text-anchor="middle" fill="' + HC_THEME.txt + '">' + escXml(bars[i][1]) + '</text>');
+          lastDayX = x;
+        }}
+      }}
+    }}
+    let lastTickX = -999;
+    for (let i = 0; i < n; i++) {{
+      if (bars[i][1]) continue;
+      const x = bx(i);
+      if (x - lastTickX < 58 || axX - x < 22) continue;
+      let tooClose = false;
+      for (let d = 0; d < dayXs.length; d++) {{ if (Math.abs(x - dayXs[d]) < 28) {{ tooClose = true; break; }} }}
+      if (tooClose) continue;
+      svgParts.push('<text x="' + x.toFixed(1) + '" y="' + (xBase + 13) + '" font-size="8.6" text-anchor="middle" fill="' + HC_THEME.muted + '">' + escXml(bars[i][0]) + '</text>');
+      lastTickX = x;
+    }}
+
+    // Visible High & Low dotted bounds
+    const yHi = py(cHigh), yLo = py(cLow);
+    svgParts.push('<line x1="' + padL + '" y1="' + yHi.toFixed(1) + '" x2="' + axX + '" y2="' + yHi.toFixed(1) + '" stroke="' + HC_THEME.muted + '" stroke-width="0.9" stroke-dasharray="1.5 2.5" opacity="0.5"/>');
+    svgParts.push('<line x1="' + padL + '" y1="' + yLo.toFixed(1) + '" x2="' + axX + '" y2="' + yLo.toFixed(1) + '" stroke="' + HC_THEME.muted + '" stroke-width="0.9" stroke-dasharray="1.5 2.5" opacity="0.5"/>');
+
+    // Previous close dotted guide if within range
+    if (data.pc_day > 0 && data.pc_day >= yMin && data.pc_day <= yMax) {{
+      const yPcDay = py(data.pc_day);
+      svgParts.push('<line x1="' + padL + '" y1="' + yPcDay.toFixed(1) + '" x2="' + axX + '" y2="' + yPcDay.toFixed(1) + '" stroke="' + HC_THEME.muted + '" stroke-width="0.9" stroke-dasharray="1.5 2.5" opacity="0.45"/>');
+    }}
+
+    // Monochrome candlesticks (Q-Trendfilter hollow white bull + crisp charcoal bear)
+    for (let i = 0; i < n; i++) {{
+      const b = bars[i], o = b[2], h = b[3], l = b[4], c = b[5];
+      const x = bx(i);
+      const isBull = c >= o;
+      const yo = py(o), yc = py(c), yh = py(h), yl = py(l);
+      const bTop = Math.min(yo, yc);
+      const bH = Math.max(1.2, Math.abs(yo - yc));
+      const wickC = isBull ? HC_THEME.bullStroke : HC_THEME.bearFill;
+      svgParts.push('<line x1="' + x.toFixed(1) + '" y1="' + yh.toFixed(1) + '" x2="' + x.toFixed(1) + '" y2="' + yl.toFixed(1) + '" stroke="' + wickC + '" stroke-width="0.95"/>');
+      if (isBull) {{
+        svgParts.push('<rect x="' + (x - cw / 2).toFixed(1) + '" y="' + bTop.toFixed(1) + '" width="' + cw.toFixed(1) + '" height="' + bH.toFixed(1) + '" fill="' + HC_THEME.bullFill + '" stroke="' + HC_THEME.bullStroke + '" stroke-width="0.9"/>');
+      }} else {{
+        svgParts.push('<rect x="' + (x - cw / 2).toFixed(1) + '" y="' + bTop.toFixed(1) + '" width="' + cw.toFixed(1) + '" height="' + bH.toFixed(1) + '" fill="' + HC_THEME.bearFill + '" stroke="' + HC_THEME.bearFill + '" stroke-width="0.5"/>');
+      }}
+    }}
+
+    // Previous Levels (1W PH, PM, PC, PL) dashed horizontal lines + right axis pills
+    const pills = [];
+    pills.push({{ rawY: yHi, label: "High " + fmtNum(cHigh), bg: HC_THEME.hlBg, fg: HC_THEME.hlTxt }});
+    pills.push({{ rawY: yLo, label: "Low " + fmtNum(cLow), bg: HC_THEME.hlBg, fg: HC_THEME.hlTxt }});
+
+    const lvlDefs = [
+      {{ val: data.ph, idx: data.h_idx, tag: "1W PH", line: HC_THEME.phLine, bg: HC_THEME.phBg, fg: HC_THEME.phCol }},
+      {{ val: data.pm, idx: data.pm_idx, tag: "1W PM", line: HC_THEME.pmLine, bg: HC_THEME.pmBg, fg: HC_THEME.pmCol }},
+      {{ val: data.pc, idx: data.c_idx, tag: "1W PC", line: HC_THEME.pcCol, bg: HC_THEME.pcBg, fg: HC_THEME.pcCol }},
+      {{ val: data.pl, idx: data.l_idx, tag: "1W PL", line: HC_THEME.plLine, bg: HC_THEME.plBg, fg: HC_THEME.plCol }},
+    ];
+    lvlDefs.forEach(function(lv) {{
+      if (lv.val > 0 && lv.val >= yMin && lv.val <= yMax) {{
+        const yy = py(lv.val);
+        const startI = Math.max(0, Math.min(n - 1, lv.idx || 0));
+        const x1 = bx(startI);
+        svgParts.push('<line x1="' + x1.toFixed(1) + '" y1="' + yy.toFixed(1) + '" x2="' + axX + '" y2="' + yy.toFixed(1) + '" stroke="' + lv.line + '" stroke-width="1.25" stroke-dasharray="4 3"/>');
+        pills.push({{ rawY: yy, label: lv.tag + " " + fmtNum(lv.val), bg: lv.bg, fg: lv.fg }});
+      }}
+    }});
+
+    const ltpVal = (data.ltp > 0) ? data.ltp : last[5];
+    if (ltpVal > 0) {{
+      const yLtp = Math.max(pyTop + 4, Math.min(pyBot - 4, py(ltpVal)));
+      svgParts.push('<line x1="' + padL + '" y1="' + yLtp.toFixed(1) + '" x2="' + axX + '" y2="' + yLtp.toFixed(1) + '" stroke="' + HC_THEME.ltpBg + '" stroke-width="0.9" stroke-dasharray="1.5 2"/>');
+      pills.push({{ rawY: yLtp, label: fmtNum(ltpVal), bg: HC_THEME.ltpBg, fg: HC_THEME.ltpTxt }});
+    }}
+
+    // Right price axis separator & X-axis border
+    svgParts.push('<line x1="' + axX + '" y1="' + hdrH + '" x2="' + axX + '" y2="' + xBase + '" stroke="' + HC_THEME.grid + '" stroke-width="1"/>');
+    svgParts.push('<line x1="0" y1="' + xBase + '" x2="' + W + '" y2="' + xBase + '" stroke="' + HC_THEME.grid + '" stroke-width="1"/>');
+
+    const resolved = resolvePills(pills, pyTop + 7, pyBot - 7, 14.5);
+    axisTicks.forEach(function(tk) {{
+      const occluded = resolved.some(function(p) {{ return Math.abs(p.y - tk.yy) < 12; }});
+      if (!occluded) {{
+        svgParts.push('<text x="' + (axX + 4) + '" y="' + (tk.yy + 3).toFixed(1) + '" font-size="9" fill="' + HC_THEME.muted + '">' + escXml(tk.txt) + '</text>');
+      }}
+    }});
+    resolved.forEach(function(p) {{
+      const pw = Math.min(rw - 4, Math.max(48, p.label.length * 5.2 + 10));
+      const pyTopRect = p.y - 6.5;
+      svgParts.push('<rect x="' + (axX + 2) + '" y="' + pyTopRect.toFixed(1) + '" width="' + pw.toFixed(1) + '" height="13" rx="2.5" fill="' + p.bg + '"/>');
+      svgParts.push('<text x="' + (axX + 2 + pw / 2).toFixed(1) + '" y="' + (p.y + 3).toFixed(1) + '" text-anchor="middle" font-size="8.6" font-weight="700" fill="' + p.fg + '">' + escXml(p.label) + '</text>');
+    }});
+
+    tip.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" style="display:block;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;">' + svgParts.join("") + '</svg>';
+  }}
+  function moveTip(e) {{
+    if (!tip || tip.style.display === "none") return;
+    const tw = tip.offsetWidth || 600;
+    const th = tip.offsetHeight || 390;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let left = e.clientX + 18;
+    if (left + tw > vw - 8) left = e.clientX - tw - 14;
+    if (left < 6) left = Math.max(4, Math.min(vw - tw - 4, Math.floor((vw - tw) / 2)));
+    let top = e.clientY - Math.floor(th * 0.35);
+    if (top + th > vh - 6) top = vh - th - 6;
+    if (top < 6) top = 6;
+    tip.style.left = Math.round(left) + "px";
+    tip.style.top = Math.round(top) + "px";
+  }}
+  function showTipForCell(td, e) {{
+    const ck = td.getAttribute("data-ck");
+    if (!ck || !CHARTS[ck] || !tip) return;
+    if (hideTimer) {{ clearTimeout(hideTimer); hideTimer = null; }}
+    if (activeCk !== ck) {{
+      activeCk = ck;
+      renderChart(CHARTS[ck]);
+    }}
+    tip.style.display = "block";
+    moveTip(e);
+  }}
+  function scheduleHideTip() {{
+    if (hideTimer) clearTimeout(hideTimer);
+    hideTimer = setTimeout(function() {{
+      if (tip) tip.style.display = "none";
+      activeCk = null;
+    }}, 80);
+  }}
+  tbody.addEventListener("mouseover", function(e) {{
+    const td = e.target.closest("td.td-sym.has-chart");
+    if (!td) return;
+    showTipForCell(td, e);
+  }});
+  tbody.addEventListener("mousemove", function(e) {{
+    if (activeCk && tip && tip.style.display === "block") moveTip(e);
+  }});
+  tbody.addEventListener("mouseout", function(e) {{
+    const td = e.target.closest("td.td-sym.has-chart");
+    if (!td) return;
+    if (e.relatedTarget && td.contains(e.relatedTarget)) return;
+    scheduleHideTip();
+  }});
 
   function escXml(s) {{
     return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
@@ -2201,6 +3328,7 @@ def render_filter_sidebar(active_segment="Options"):
                 "chk_ltp_abv", "ltp_abv_val_input",
                 "inside_filter_select", "diff_mode_select", "sort_by_select",
                 "color_toggle_radio", "table_layout_radio", "chk_tv", "chk_tp", "chk_broker",
+                "hc_enabled_check", "hc_tf_select", "hc_bars_slider", "hc_width_slider",
             ):
                 st.session_state.pop(wk, None)
             st.rerun()
@@ -2335,11 +3463,62 @@ def render_filter_sidebar(active_segment="Options"):
             key="color_toggle_radio",
         )
 
-        st.caption("Scrip Columns", help="TV: Tradingview Scrip · TP: Trade Point Scrip · Broker: Broker Scrip")
-        sc1, sc2, sc3 = st.columns([0.85, 0.85, 1.3], gap="small")
-        show_tv_scrip = sc1.checkbox("TV", value=sf["chk_tv"], key="chk_tv")
-        show_tp_scrip = sc2.checkbox("TP", value=sf["chk_tp"], key="chk_tp")
-        show_broker_scrip = sc3.checkbox("Broker", value=sf["chk_broker"], key="chk_broker")
+        hc_enabled = st.checkbox(
+            "🕯️ Hover Chart",
+            value=bool(sf.get("hc_enabled", True)),
+            help="Show TradingView-style Previous Levels (1W PH/PM/PC/PL) chart when hovering Symbol cells.",
+            key="hc_enabled_check",
+        )
+        hc_tf_opts = ["1", "2", "3", "5", "10", "15", "30", "60", "120", "240", "D"]
+        hc_tf_labels = {
+            "1": "1m", "2": "2m", "3": "3m", "5": "5m", "10": "10m",
+            "15": "15m", "30": "30m", "60": "1H (60m)", "120": "2H (120m)", "240": "4H (240m)", "D": "Daily (D)",
+        }
+        with st.expander("Hover Chart Settings", expanded=False):
+            hc_tf = st.selectbox(
+                "Timeframe",
+                options=hc_tf_opts,
+                index=hc_tf_opts.index(sf.get("hc_tf", "15")) if sf.get("hc_tf", "15") in hc_tf_opts else 5,
+                format_func=lambda x: hc_tf_labels.get(x, x),
+                help="Candle timeframe used for hover charts (1m to 4H intraday, or Daily).",
+                key="hc_tf_select",
+            )
+            hc_bars = st.slider(
+                "Candles Shown",
+                min_value=25,
+                max_value=250,
+                value=max(25, min(250, int(sf.get("hc_bars", 200)))),
+                step=5,
+                key="hc_bars_slider",
+            )
+            hc_width = st.slider(
+                "Chart Width (px)",
+                min_value=220,
+                max_value=840,
+                value=max(220, min(840, int(sf.get("hc_width", 720)))),
+                step=20,
+                key="hc_width_slider",
+            )
+
+        st.caption("Scrip Columns")
+        show_tv_scrip = st.checkbox(
+            "TV",
+            value=sf["chk_tv"],
+            help="Show Tradingview Scrip column.",
+            key="chk_tv",
+        )
+        show_tp_scrip = st.checkbox(
+            "TP",
+            value=sf["chk_tp"],
+            help="Show Trade Point Scrip column.",
+            key="chk_tp",
+        )
+        show_broker_scrip = st.checkbox(
+            "Broker",
+            value=sf["chk_broker"],
+            help="Show Broker Scrip column.",
+            key="chk_broker",
+        )
 
         st.session_state["saved_filters"] = {
             "search": search_query,
@@ -2358,6 +3537,10 @@ def render_filter_sidebar(active_segment="Options"):
             "chk_tv": show_tv_scrip,
             "chk_tp": show_tp_scrip,
             "chk_broker": show_broker_scrip,
+            "hc_enabled": hc_enabled,
+            "hc_tf": hc_tf,
+            "hc_bars": int(hc_bars),
+            "hc_width": int(hc_width),
         }
 
     # Client-side CSS checkbox toggle so opening/closing Filters never triggers a table reload
@@ -2715,6 +3898,179 @@ def _render_kpi_strip(df, count_label, count_sub, include_option_type=True, adva
 </div>
 """, unsafe_allow_html=True)
 
+def _prepare_hover_charts_map(df_filtered, access_token, api_provider, sf, seg_tag="options"):
+    """Load/fetch OHLCV candles for filtered rows and build Previous Levels hover chart payloads."""
+    if not sf.get("hc_enabled", True) or df_filtered.empty:
+        return {}
+
+    hc_tf = str(sf.get("hc_tf", "15"))
+    hc_bars = int(sf.get("hc_bars", 200))
+    tf_disp = "1D" if hc_tf.upper() in ("D", "1D") else f"{hc_tf}m"
+
+    sess_cache = st.session_state.setdefault("hover_candle_cache", {})
+    key_map = None
+    if "definedge_key" in df_filtered.columns:
+        key_map = dict(zip(df_filtered["instrument_key"], df_filtered["definedge_key"]))
+
+    unique_keys = [k for k in df_filtered["instrument_key"].dropna().unique().tolist() if k]
+    if not unique_keys:
+        return {}
+
+    lookback_days = _hover_lookback_days(hc_tf)
+    resample_sources = {
+        "240": ("60", "30", "15", "5"),
+        "120": ("60", "30", "15", "5"),
+        "60": ("30", "15", "5"),
+        "30": ("15", "5"),
+        "15": ("5", "3", "1"),
+        "10": ("5", "1"),
+        "3": ("1",),
+        "2": ("1",),
+    }.get(hc_tf, ())
+    missing_keys = []
+    for k in unique_keys:
+        ck = (api_provider, hc_tf, k)
+        if ck in sess_cache and isinstance(sess_cache[ck], pd.DataFrame) and not sess_cache[ck].empty:
+            continue
+        disk_df, disk_status = _load_disk_candle_status(api_provider, hc_tf, k, min_lookback_days=lookback_days, allow_stale=not bool(access_token))
+        if disk_status == "fresh":
+            if disk_df is not None and not disk_df.empty:
+                sess_cache[ck] = disk_df
+            else:
+                sess_cache[ck] = pd.DataFrame(columns=_OHLCV_COLS)
+            continue
+        # Zero-network RAM/disk resampling from lower TFs (e.g., 15m -> 30m/60m) matching Q-Trendfilter
+        resampled = None
+        for src_tf in resample_sources:
+            src_ck = (api_provider, src_tf, k)
+            src_df = sess_cache.get(src_ck)
+            if src_df is None or not isinstance(src_df, pd.DataFrame) or src_df.empty:
+                src_df = _load_disk_candle(api_provider, src_tf, k, min_lookback_days=lookback_days, allow_stale=not bool(access_token))
+                if src_df is not None and not src_df.empty:
+                    sess_cache[src_ck] = src_df
+            if src_df is not None and not src_df.empty:
+                cand = resample_ohlcv(src_df, hc_tf)
+                if cand is not None and not cand.empty:
+                    resampled = cand
+                    break
+        if resampled is not None:
+            sess_cache[ck] = resampled
+        elif access_token:
+            missing_keys.append(k)
+
+    # Auto-fetch up to 100 contracts/stocks in parallel; offer one-click load-all when more remain
+    load_all_clicked = False
+    if missing_keys and access_token:
+        auto_batch = missing_keys[:100]
+        extra_missing = len(missing_keys) - len(auto_batch)
+        if extra_missing > 0:
+            load_all_clicked = st.button(
+                f"🕯️ Load All Remaining Hover Charts (+{extra_missing})",
+                key=f"load_all_hc_{seg_tag}_{hc_tf}",
+                help="Fetch candle history for the remaining filtered rows so every Symbol shows a hover chart.",
+            )
+        fetch_targets = missing_keys[:240] if load_all_clicked else auto_batch
+        if fetch_targets:
+            prog = st.progress(0.0, text=f"Loading {tf_disp} hover charts (0/{len(fetch_targets)})...") if len(fetch_targets) >= 8 else None
+
+            def _on_prog(done, tot):
+                if prog is not None and tot > 0:
+                    prog.progress(min(1.0, done / tot), text=f"Loading {tf_disp} hover charts ({done}/{tot})...")
+
+            fetched = fetch_candles_batch(
+                fetch_targets,
+                hc_tf,
+                access_token,
+                provider=api_provider,
+                key_map=key_map,
+                progress_cb=_on_prog,
+            )
+            if prog is not None:
+                prog.empty()
+            for fk, fdf in fetched.items():
+                sess_cache[(api_provider, hc_tf, fk)] = fdf
+
+    # Build payload map with O(1) session payload cache (patches LTP/last bar without rebuilding history)
+    payload_cache = st.session_state.setdefault("_of_hc_payload_cache", {})
+    charts_map = {}
+    has_opt_cols = ("OptionType" in df_filtered.columns and "StrikePrice" in df_filtered.columns)
+    now_ist = get_ist_now()
+    is_live_hm = (now_ist.weekday() < 5 and (9, 15) <= (now_ist.hour, now_ist.minute) <= (15, 35))
+
+    for row in df_filtered.to_dict("records"):
+        ik = str(row.get("instrument_key") or "").strip()
+        df_c = sess_cache.get((api_provider, hc_tf, ik))
+        if df_c is None or not isinstance(df_c, pd.DataFrame) or df_c.empty:
+            continue
+        rk = _chart_row_key(row)
+        sym = str(row.get("Symbol") or "").strip()
+        if has_opt_cols:
+            sp_raw = row.get("StrikePrice", "")
+            try:
+                sp_num = float(sp_raw)
+                sp_str = str(int(sp_num)) if sp_num.is_integer() else f"{sp_num:g}"
+            except (TypeError, ValueError):
+                sp_str = str(sp_raw)
+            sym_label = f"{sym} {sp_str} {row.get('OptionType', '')}".strip()
+        else:
+            sym_label = sym
+
+        ref_h = float(row.get("H", 0.0) or 0.0)
+        ref_m = float(row.get("M", 0.0) or 0.0)
+        ref_c = float(row.get("C", 0.0) or 0.0)
+        ref_l = float(row.get("L", 0.0) or 0.0)
+        ltp_v = float(row.get("ltp", 0.0) or 0.0)
+        pct_v = float(row.get("%P", 0.0) or 0.0)
+        prev_c = float(row.get("PrevClose", 0.0) or 0.0)
+        last_ts = df_c["timestamp"].iloc[-1]
+        pkey = (
+            "v2", api_provider, hc_tf, hc_bars, rk, sym_label,
+            len(df_c), str(last_ts),
+        )
+        base_payload = payload_cache.get(pkey)
+        if base_payload is None:
+            base_payload = build_prev_levels_chart_payload(
+                df_c,
+                sym_label=sym_label,
+                ltp_val=ltp_v,
+                pct_val=pct_v,
+                ref_h=ref_h,
+                ref_m=ref_m,
+                ref_c=ref_c,
+                ref_l=ref_l,
+                prev_close=prev_c,
+                tf_label=hc_tf,
+                max_bars=hc_bars,
+            )
+            if base_payload:
+                payload_cache[pkey] = base_payload
+
+        if base_payload:
+            # Patch live ltp / %P & today's last candle O(1) without mutating cached bars
+            if base_payload.get("bars") and (ltp_v != base_payload["ltp"] or pct_v != base_payload["pct"]):
+                patched = dict(base_payload)
+                patched["ltp"] = round(ltp_v, 2) if ltp_v > 0 else base_payload["ltp"]
+                patched["pct"] = round(pct_v, 2)
+                if is_live_hm and ltp_v > 0 and pd.Timestamp(last_ts).date() == now_ist.date():
+                    new_bars = [b for b in base_payload["bars"]]
+                    lb = list(new_bars[-1])
+                    lb[3] = round(max(float(lb[3]), ltp_v), 2)
+                    lb[4] = round(min(float(lb[4]), ltp_v), 2)
+                    lb[5] = round(ltp_v, 2)
+                    new_bars[-1] = lb
+                    patched["bars"] = new_bars
+                charts_map[rk] = patched
+            else:
+                charts_map[rk] = base_payload
+
+    loaded_keys = len({k for k in unique_keys if (api_provider, hc_tf, k) in sess_cache})
+    if loaded_keys > 0:
+        st.caption(f"🕯️ Hover charts ready: **{loaded_keys}/{len(unique_keys)}** ({tf_disp}) · Hover any underlined **Symbol** for Previous Levels (`1W PH/PM/PC/PL`).")
+    elif not access_token:
+        st.caption("🕯️ Hover charts: Connect a broker session in the Control Panel (or use cached candles) to inspect `1W PH/PM/PC/PL` charts on hover.")
+
+    return charts_map
+
 def display_option_chain(df, access_token, api_provider="Definedge", client_id="", ws_creds=None, filters=None, fetch_live=True):
     if df.empty:
         st.info("No data to display. Fetch or upload NSE Bhavcopy files in the sidebar.")
@@ -2751,9 +4107,12 @@ def display_option_chain(df, access_token, api_provider="Definedge", client_id="
 
     with main_col:
         _render_kpi_strip(df, "Filtered Contracts", f"{len(calls_df)} CE · {len(puts_df)} PE", include_option_type=True, advance_zone=fetch_live)
+        charts_map = _prepare_hover_charts_map(df, access_token, api_provider, sf, seg_tag="options")
 
         color_hcl_percent, color_p_percent, color_m_below_ltp, format_dict = _build_hcl_styling(sf)
         layout_view = sf["layout"]
+
+        chart_w = int(sf.get("hc_width", 720))
 
         if layout_view == "↔️ Split":
             col1, col2 = st.columns(2)
@@ -2761,24 +4120,28 @@ def display_option_chain(df, access_token, api_provider="Definedge", client_id="
                 _render_side_section(
                     "📈 Calls (CE)", "CE", "of-count-ce",
                     calls_df, display_cols, color_hcl_percent, color_p_percent, color_m_below_ltp, format_dict, THEME,
+                    charts_map=charts_map, chart_width=chart_w,
                 )
 
             with col2:
                 _render_side_section(
                     "📉 Puts (PE)", "PE", "of-count-pe",
                     puts_df, display_cols, color_hcl_percent, color_p_percent, color_m_below_ltp, format_dict, THEME,
+                    charts_map=charts_map, chart_width=chart_w,
                 )
 
         elif layout_view == "📈 CE Max":
             _render_side_section(
                 "📈 Calls (CE)", "CE", "of-count-ce",
                 calls_df, display_cols, color_hcl_percent, color_p_percent, color_m_below_ltp, format_dict, THEME,
+                charts_map=charts_map, chart_width=chart_w,
             )
 
         elif layout_view == "📉 PE Max":
             _render_side_section(
                 "📉 Puts (PE)", "PE", "of-count-pe",
                 puts_df, display_cols, color_hcl_percent, color_p_percent, color_m_below_ltp, format_dict, THEME,
+                charts_map=charts_map, chart_width=chart_w,
             )
 
 def display_spot_chain(df, access_token, api_provider="Definedge", client_id="", ws_creds=None, filters=None, fetch_live=True):
@@ -2806,11 +4169,13 @@ def display_spot_chain(df, access_token, api_provider="Definedge", client_id="",
 
     with main_col:
         _render_kpi_strip(spot_df, "Filtered Stocks", "F&amp;O Spot Universe", include_option_type=False, advance_zone=fetch_live)
+        charts_map = _prepare_hover_charts_map(spot_df, access_token, api_provider, sf, seg_tag="spot")
 
         color_hcl_percent, color_p_percent, color_m_below_ltp, spot_format_dict = _build_hcl_styling(sf, center_zero=True)
         _render_side_section(
             "📈 Spot (F&amp;O Stocks)", "SPOT", "of-count-spot",
             spot_df, display_cols, color_hcl_percent, color_p_percent, color_m_below_ltp, spot_format_dict, THEME,
+            charts_map=charts_map, chart_width=int(sf.get("hc_width", 720)),
         )
 
 # Secret Handling (Client View Mode vs Sidebar Admin Mode)
